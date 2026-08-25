@@ -29,6 +29,14 @@ application {
     mainClass.set("org.endstone.proxy.Endlink")
 }
 
+tasks.withType<Jar>().configureEach {
+    manifest {
+        attributes["Implementation-Title"] = "Endlink"
+        attributes["Implementation-Version"] = project.version
+        attributes["Endlink-Plugin-API-Version"] = "1"
+    }
+}
+
 // Ship the documented config template inside the jar. Only the jar is uploaded to a backend, so
 // this file is the ONLY configuration documentation that reaches production — ProxyConfig writes it
 // verbatim the first time it starts without a config. Keeping the single copy at the project root
