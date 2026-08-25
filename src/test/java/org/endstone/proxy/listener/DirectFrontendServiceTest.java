@@ -1,9 +1,12 @@
 package org.endstone.proxy.listener;
 
 import io.netty.channel.DefaultEventLoopGroup;
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.ReferenceCountUtil;
+import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.endstone.proxy.auth.OfflineLoginForge;
+import org.endstone.proxy.backend.BackendSession;
 import org.endstone.proxy.frontend.AuthenticatedFrontendIdentity;
 import org.endstone.proxy.frontend.FrontendAcceptor;
 import org.endstone.proxy.frontend.FrontendConnection;
@@ -325,6 +328,32 @@ final class DirectFrontendServiceTest {
     }
 
     @Test
+    void backendCloseFailureCannotSkipTransportOrRosterCleanup() throws Exception {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(1);
+        service = service(players, new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+        DirectFrontendSession session = assertInstanceOf(
+                DirectFrontendSession.class,
+                assertInstanceOf(
+                        FrontendOpenResult.Accepted.class,
+                        acceptor.open(request(ACCOUNT_ID), transport)
+                ).connection()
+        );
+        EmbeddedChannel backendChannel = new EmbeddedChannel();
+        BackendSession backend = new BackendSession(new ThrowingClosePeer(backendChannel), 0);
+        assertTrue(session.proxyConnection().tryTrackConnectingBackend(backend));
+        assertTrue(session.proxyConnection().trySetBackend("test", backend));
+
+        session.close("test complete");
+
+        assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
+        assertEquals(0, players.size());
+        session.closeCompletion().get(2, TimeUnit.SECONDS);
+        backendChannel.finishAndReleaseAll();
+    }
+
+    @Test
     void overlongCombinedBackendNameIsRejectedWithoutTouchingTransport() {
         service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
         FrontendAcceptor acceptor = service.register(descriptor());
@@ -415,6 +444,17 @@ final class DirectFrontendServiceTest {
         @Override
         public void disconnectFrontend(CharSequence reason) {
             disconnected.countDown();
+        }
+    }
+
+    private static final class ThrowingClosePeer extends BedrockPeer {
+        private ThrowingClosePeer(EmbeddedChannel channel) {
+            super(channel, BackendSession::new);
+        }
+
+        @Override
+        public void close(CharSequence reason) {
+            throw new IllegalStateException("backend closed concurrently");
         }
     }
 }

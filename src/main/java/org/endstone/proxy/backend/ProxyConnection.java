@@ -1149,27 +1149,52 @@ public final class ProxyConnection {
             this.pendingBackend = null;
             this.connectingBackend = null;
         }
-        if (backend != null && backend.isConnected()) {
-            backend.disconnect(reason);
-        }
-        if (pendingBackend != null && pendingBackend != backend && pendingBackend.isConnected()) {
-            pendingBackend.setDisconnectClientOnClose(false);
-            pendingBackend.discardInboundPackets();
-            pendingBackend.disconnect(reason);
+        closeBackendSession(backend, reason, false, "active");
+        if (pendingBackend != backend) {
+            closeBackendSession(pendingBackend, reason, true, "pending");
         }
         if (connectingBackend != null
                 && connectingBackend != backend
-                && connectingBackend != pendingBackend
-                && connectingBackend.isConnected()) {
-            connectingBackend.setDisconnectClientOnClose(false);
-            connectingBackend.discardInboundPackets();
-            connectingBackend.disconnect(reason);
+                && connectingBackend != pendingBackend) {
+            closeBackendSession(connectingBackend, reason, true, "connecting");
         }
         synchronized (this) {
             backendSwitchReset = null;
         }
         // A reset that never completed still owns retained chunk buffers; nobody will replay them now.
-        releaseDeferredSwitchWorldState();
+        try {
+            releaseDeferredSwitchWorldState();
+        } catch (Throwable throwable) {
+            System.err.printf("Could not release deferred backend-switch state: %s.%n", throwable);
+        }
+    }
+
+    private static void closeBackendSession(
+            BackendSession backend,
+            CharSequence reason,
+            boolean discardInbound,
+            String lifecycleSlot
+    ) {
+        if (backend == null) {
+            return;
+        }
+        if (discardInbound) {
+            try {
+                backend.setDisconnectClientOnClose(false);
+                backend.discardInboundPackets();
+            } catch (Throwable throwable) {
+                System.err.printf("Could not prepare %s backend for shutdown: %s.%n", lifecycleSlot, throwable);
+            }
+        }
+        try {
+            if (backend.isConnected()) {
+                backend.disconnect(reason);
+            }
+        } catch (Throwable throwable) {
+            // A backend may close after isConnected() but before disconnect(). Client teardown must
+            // still reach its frontend callback and registry cleanup in that ordinary race.
+            System.err.printf("Could not close %s backend during client teardown: %s.%n", lifecycleSlot, throwable);
+        }
     }
 
     public void tracePacketsForMillis(long millis) {
