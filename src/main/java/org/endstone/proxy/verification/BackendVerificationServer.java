@@ -129,6 +129,10 @@ public final class BackendVerificationServer implements AutoCloseable {
                 + "\"status\":\"ok\","
                 + "\"xuid\":\"" + jsonEscape(pendingJoin.xuid()) + "\","
                 + "\"uuid\":\"" + jsonEscape(pendingJoin.uuid()) + "\","
+                // A verifier that only knows XUIDs cannot admit a direct frontend, which has none by
+                // design. The principal is the identity in that case, and it is what says the empty
+                // XUID is intentional rather than a proxy that lost the player's identity.
+                + "\"principal\":\"" + jsonEscape(pendingJoin.principal()) + "\","
                 + "\"name\":\"" + jsonEscape(pendingJoin.name()) + "\","
                 + "\"backend\":\"" + jsonEscape(pendingJoin.backendName()) + "\","
                 + "\"real_ip\":\"" + jsonEscape(pendingJoin.clientIp()) + "\","
