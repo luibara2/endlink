@@ -95,6 +95,16 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             connection.abandonBackend(backend, "Client disconnected before backend login");
             return PacketSignal.HANDLED;
         }
+        // The compression codec decides whether to write the algorithm prefix from the peer's codec
+        // version at this exact moment. A peer still on a default codec omits the prefix, and the
+        // backend then cannot read the batch at all - which looks like a malformed login.
+        System.out.printf(
+                "BACKEND NETWORK SETTINGS peerCodec=%d profileBackend=%d threshold=%d algorithm=%s%n",
+                backend.getPeer().getCodec().getProtocolVersion(),
+                connection.sessionProfile().backendCodec().getProtocolVersion(),
+                packet.getCompressionThreshold(),
+                packet.getCompressionAlgorithm()
+        );
         if (packet.getCompressionThreshold() > 0) {
             backend.setCompression(packet.getCompressionAlgorithm());
         } else {
@@ -126,6 +136,24 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             logBackendLoginCapabilities(connection.backendLogin());
         }
         logDirectFrontendLogin(connection);
+        if (connection.clientLogin().authData().xuid().isEmpty()) {
+            // "readNoHeader failed" is also what a compression mismatch looks like from the backend,
+            // so record what was actually negotiated before the login goes out.
+            System.out.printf(
+                    "DIRECT FRONTEND LOGIN networkSettings threshold=%d algorithm=%s%n",
+                    packet.getCompressionThreshold(),
+                    packet.getCompressionAlgorithm()
+            );
+            // A login encoded with one codec but announced as another is exactly what
+            // "readNoHeader failed" looks like from the backend, so record every version in play.
+            System.out.printf(
+                    "DIRECT FRONTEND LOGIN codecs clientSession=%d profileClient=%d profileBackend=%d loginProtocol=%d%n",
+                    connection.clientSession().clientCodec().getProtocolVersion(),
+                    connection.sessionProfile().clientCodec().getProtocolVersion(),
+                    connection.sessionProfile().backendCodec().getProtocolVersion(),
+                    connection.backendLogin().getProtocolVersion()
+            );
+        }
         backend.sendPacketImmediately(connection.backendLogin());
         return PacketSignal.HANDLED;
     }
@@ -144,24 +172,63 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                 return;
             }
             org.cloudburstmc.protocol.bedrock.packet.LoginPacket login = connection.backendLogin();
+            org.cloudburstmc.protocol.bedrock.data.auth.AuthPayload payload = login.getAuthPayload();
             System.out.printf(
-                    "DIRECT FRONTEND LOGIN protocol=%d payload=%s%n",
+                    "DIRECT FRONTEND LOGIN protocol=%d payload=%s authType=%s%n",
                     login.getProtocolVersion(),
-                    login.getAuthPayload() == null
-                            ? "none"
-                            : login.getAuthPayload().getClass().getSimpleName()
+                    payload == null ? "none" : payload.getClass().getSimpleName(),
+                    payload == null ? "none" : String.valueOf(payload.getAuthType())
             );
-            System.out.printf(
-                    "DIRECT FRONTEND LOGIN authPayload=%s%n",
-                    String.valueOf(login.getAuthPayload()).replaceAll("\\s+", " "));
-            String clientJwt = login.getClientJwt();
-            System.out.printf(
-                    "DIRECT FRONTEND LOGIN clientJwt parts=%d length=%d%n",
-                    clientJwt == null ? 0 : clientJwt.split("\\.").length,
-                    clientJwt == null ? 0 : clientJwt.length()
-            );
+            if (payload instanceof org.cloudburstmc.protocol.bedrock.data.auth.DualPayload dual) {
+                System.out.printf("DIRECT FRONTEND LOGIN chain entries=%d%n", dual.getChain().size());
+                for (int index = 0; index < dual.getChain().size(); index++) {
+                    logJwt("chain[" + index + "]", dual.getChain().get(index));
+                }
+                logJwt("token", dual.getToken());
+            } else if (payload instanceof
+                    org.cloudburstmc.protocol.bedrock.data.auth.CertificateChainPayload chainPayload) {
+                System.out.printf("DIRECT FRONTEND LOGIN chain entries=%d%n", chainPayload.getChain().size());
+                for (int index = 0; index < chainPayload.getChain().size(); index++) {
+                    logJwt("chain[" + index + "]", chainPayload.getChain().get(index));
+                }
+            }
+            logJwt("clientJwt", login.getClientJwt());
         } catch (Throwable throwable) {
             System.out.printf("DIRECT FRONTEND LOGIN dump failed: %s%n", throwable);
+        }
+    }
+
+    /** Prints one JWT's shape, header, and payload keys. Direct frontends only; never a real player. */
+    private static void logJwt(String label, String jwt) {
+        if (jwt == null) {
+            System.out.printf("DIRECT FRONTEND LOGIN %s = null%n", label);
+            return;
+        }
+        String[] parts = jwt.split("\\.");
+        System.out.printf(
+                "DIRECT FRONTEND LOGIN %s parts=%d length=%d%n", label, parts.length, jwt.length());
+        if (parts.length < 2) {
+            System.out.printf("DIRECT FRONTEND LOGIN %s raw=%s%n", label,
+                    jwt.length() > 200 ? jwt.substring(0, 200) + "..." : jwt);
+            return;
+        }
+        System.out.printf("DIRECT FRONTEND LOGIN %s header=%s%n", label, decodeSegment(parts[0], 400));
+        String body = decodeSegment(parts[1], 1600);
+        System.out.printf("DIRECT FRONTEND LOGIN %s payload=%s%n", label, body);
+    }
+
+    private static String decodeSegment(String segment, int limit) {
+        try {
+            String padded = segment;
+            int remainder = padded.length() % 4;
+            if (remainder != 0) {
+                padded = padded + "====".substring(remainder);
+            }
+            byte[] decoded = java.util.Base64.getUrlDecoder().decode(padded);
+            String text = new String(decoded, java.nio.charset.StandardCharsets.UTF_8);
+            return text.length() > limit ? text.substring(0, limit) + "...<truncated>" : text;
+        } catch (Throwable throwable) {
+            return "undecodable(" + throwable.getClass().getSimpleName() + ")";
         }
     }
 
