@@ -148,6 +148,20 @@ public final class PluginManager {
         }
     }
 
+    /** Tells every enabled addon that listeners and direct runtime services are ready. */
+    public void proxyReady(PluginRuntime runtime) {
+        if (runtime == null) {
+            throw new IllegalArgumentException("runtime cannot be null");
+        }
+        for (LoadedPlugin loaded : plugins) {
+            try {
+                loaded.plugin().onProxyReady(runtime);
+            } catch (Throwable throwable) {
+                System.out.printf("Addon %s failed to start: %s.%n", loaded.name(), throwable);
+            }
+        }
+    }
+
     /** Disables addons in reverse enable order. Never throws. */
     public void disableAll() {
         for (int i = plugins.size() - 1; i >= 0; i--) {

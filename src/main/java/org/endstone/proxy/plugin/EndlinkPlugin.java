@@ -39,6 +39,17 @@ public interface EndlinkPlugin {
     default void onProxyReady() throws Exception {
     }
 
+    /**
+     * Called once every listener and runtime service is ready.
+     *
+     * <p>The default delegates to the original no-argument callback, preserving existing addon
+     * binaries and source. A direct frontend overrides this overload and registers through
+     * {@link PluginRuntime#frontends()}.</p>
+     */
+    default void onProxyReady(PluginRuntime runtime) throws Exception {
+        onProxyReady();
+    }
+
     /** Called on shutdown, in reverse enable order. Should not throw; failures are logged and ignored. */
     default void onDisable() {
     }

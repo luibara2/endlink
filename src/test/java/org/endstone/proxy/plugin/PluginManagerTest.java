@@ -1,6 +1,7 @@
 package org.endstone.proxy.plugin;
 
 import org.endstone.proxy.config.ProxyConfig;
+import org.endstone.proxy.frontend.FrontendService;
 import org.endstone.proxy.protocol.CanonicalProtocol;
 import org.junit.jupiter.api.Test;
 
@@ -65,6 +66,20 @@ class PluginManagerTest {
                         + "an optional addon is broken");
         assertEquals(1, manager.trustedListeners().size(),
                 "the working addon must still have been enabled alongside the broken one");
+    }
+
+    @Test
+    void aRuntimeAwareAddonReceivesDirectFrontendServices() throws Exception {
+        Path plugins = Files.createTempDirectory("endlink-plugins");
+        writeAddonJar(plugins.resolve("RuntimeAware.jar"), "RuntimeAware", RuntimeAwarePlugin.class);
+        PluginManager manager = new PluginManager(plugins, config());
+        manager.enableAll();
+        FrontendService frontends = descriptor -> null;
+
+        manager.proxyReady(() -> frontends);
+
+        assertEquals(frontends, RuntimeAwarePlugin.frontends);
+        manager.disableAll();
     }
 
     /**
@@ -167,6 +182,19 @@ class PluginManagerTest {
         @Override
         public void onEnable(PluginContext context) {
             throw new IllegalStateException("this addon is broken on purpose");
+        }
+    }
+
+    public static final class RuntimeAwarePlugin implements EndlinkPlugin {
+        static volatile FrontendService frontends;
+
+        @Override
+        public void onEnable(PluginContext context) {
+        }
+
+        @Override
+        public void onProxyReady(PluginRuntime runtime) {
+            frontends = runtime.frontends();
         }
     }
 }
