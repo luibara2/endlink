@@ -125,8 +125,44 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
         if (ProxyConnection.isPacketTracingConfigured()) {
             logBackendLoginCapabilities(connection.backendLogin());
         }
+        logDirectFrontendLogin(connection);
         backend.sendPacketImmediately(connection.backendLogin());
         return PacketSignal.HANDLED;
+    }
+
+    /**
+     * Dumps the forged login for a direct frontend only.
+     *
+     * <p>A direct frontend has no real client login to compare against, so when a backend rejects the
+     * connection request there is otherwise nothing to inspect. This is deliberately restricted to
+     * logins with no XUID - only a direct frontend produces those - so a genuine player's identity and
+     * skin are never written to the log.
+     */
+    private void logDirectFrontendLogin(ProxyConnection connection) {
+        try {
+            if (!connection.clientLogin().authData().xuid().isEmpty()) {
+                return;
+            }
+            org.cloudburstmc.protocol.bedrock.packet.LoginPacket login = connection.backendLogin();
+            System.out.printf(
+                    "DIRECT FRONTEND LOGIN protocol=%d payload=%s%n",
+                    login.getProtocolVersion(),
+                    login.getAuthPayload() == null
+                            ? "none"
+                            : login.getAuthPayload().getClass().getSimpleName()
+            );
+            System.out.printf(
+                    "DIRECT FRONTEND LOGIN authPayload=%s%n",
+                    String.valueOf(login.getAuthPayload()).replaceAll("\\s+", " "));
+            String clientJwt = login.getClientJwt();
+            System.out.printf(
+                    "DIRECT FRONTEND LOGIN clientJwt parts=%d length=%d%n",
+                    clientJwt == null ? 0 : clientJwt.split("\\.").length,
+                    clientJwt == null ? 0 : clientJwt.length()
+            );
+        } catch (Throwable throwable) {
+            System.out.printf("DIRECT FRONTEND LOGIN dump failed: %s%n", throwable);
+        }
     }
 
     @Override

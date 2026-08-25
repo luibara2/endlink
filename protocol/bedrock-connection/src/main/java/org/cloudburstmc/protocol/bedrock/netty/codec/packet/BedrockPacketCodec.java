@@ -206,6 +206,14 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
                         relayable ? "forwarded as raw payload" : "REJECTED, will not be relayed",
                         t
                 );
+                // The payload is the only description of what actually went wrong. A server's
+                // violation warning, for instance, names the packet it rejected and why, and without
+                // these bytes that reason is lost and the failure looks like a bare timeout.
+                System.out.printf(
+                        "UNDECODABLE PACKET id=%d payload=%s%n",
+                        wrapper.getPacketId(),
+                        describePayload(wrapper.getPacketBuffer(), wrapper.getHeaderLength())
+                );
                 t.printStackTrace(System.err);
                 UnknownPacket unknownPacket = new UnknownPacket();
                 unknownPacket.setPacketId(wrapper.getPacketId());
@@ -362,5 +370,23 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
 
     public BedrockCodecHelper getHelper() {
         return helper;
+    }
+
+    /** Bounded hex of an undecodable payload, plus any readable ASCII run, for diagnosis. */
+    private static String describePayload(ByteBuf buffer, int headerLength) {
+        try {
+            ByteBuf slice = buffer.slice().skipBytes(headerLength);
+            int length = Math.min(slice.readableBytes(), 96);
+            StringBuilder hex = new StringBuilder(length * 3 + 16);
+            StringBuilder ascii = new StringBuilder(length);
+            for (int index = 0; index < length; index++) {
+                int value = slice.getUnsignedByte(slice.readerIndex() + index);
+                hex.append(String.format("%02x", value));
+                ascii.append(value >= 0x20 && value < 0x7f ? (char) value : '.');
+            }
+            return slice.readableBytes() + " bytes, first " + length + ": " + hex + " |" + ascii + "|";
+        } catch (Throwable ignored) {
+            return "unavailable";
+        }
     }
 }
