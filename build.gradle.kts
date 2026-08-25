@@ -1,5 +1,5 @@
 plugins {
-    id("java")
+    id("java-library")
     id("application")
 }
 
@@ -13,8 +13,11 @@ java {
 }
 
 dependencies {
-    implementation("org.cloudburstmc.protocol:bedrock-codec")
-    implementation("org.cloudburstmc.protocol:bedrock-connection")
+    // Public plugin/frontend contracts expose Bedrock packet and codec types. Publish those
+    // dependencies on the API variant so an addon can compile against Endlink without copying or
+    // bundling Endlink's runtime libraries into its own jar.
+    api("org.cloudburstmc.protocol:bedrock-codec")
+    api("org.cloudburstmc.protocol:bedrock-connection")
     runtimeOnly("org.slf4j:slf4j-simple:1.7.36")
 
     testImplementation(platform("org.junit:junit-bom:5.11.4"))
