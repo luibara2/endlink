@@ -72,7 +72,7 @@ public final class ProxyPlayerEnum {
             return false;
         }
         return permissions.allows(
-                connection.clientLogin().authData().xuid(),
+                connection.clientLogin().authData().authorizationId(),
                 connection.clientLogin().authData().displayName(),
                 "send"
         );

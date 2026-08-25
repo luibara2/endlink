@@ -4,6 +4,7 @@ import io.netty.channel.DefaultEventLoopGroup;
 import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.ReferenceCountUtil;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
+import org.cloudburstmc.protocol.bedrock.data.auth.CertificateChainPayload;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.endstone.proxy.auth.OfflineLoginForge;
 import org.endstone.proxy.backend.BackendSession;
@@ -20,10 +21,14 @@ import org.endstone.proxy.protocol.ProtocolRegistry;
 import org.endstone.proxy.resource.BackendPackCache;
 import org.endstone.proxy.resource.ProxyResourcePackRegistry;
 import org.endstone.proxy.session.ConnectedPlayerRegistry;
+import org.jose4j.json.JsonUtil;
+import org.jose4j.json.internal.json_simple.JSONObject;
+import org.jose4j.jws.JsonWebSignature;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -64,7 +69,26 @@ final class DirectFrontendServiceTest {
 
         assertEquals("*Player", session.proxyConnection().clientLogin().authData().displayName());
         assertEquals(ACCOUNT_ID, session.proxyConnection().clientLogin().authData().identity());
+        assertEquals("", session.proxyConnection().clientLogin().authData().xuid());
+        assertEquals(
+                "direct-frontend:java:12345678-1234-5678-9abc-def012345678",
+                session.proxyConnection().clientLogin().authData().principalId()
+        );
+        assertEquals(
+                session.proxyConnection().clientLogin().authData().principalId(),
+                session.proxyConnection().clientLogin().authData().authorizationId()
+        );
+        assertEquals("", session.proxyConnection().clientLogin().skinData().get("PlayFabId"));
         assertEquals("play.example:25565", session.proxyConnection().clientLogin().skinData().get("ServerAddress"));
+        CertificateChainPayload backendPayload = assertInstanceOf(
+                CertificateChainPayload.class,
+                session.proxyConnection().backendLogin().getAuthPayload()
+        );
+        JSONObject backendIdentity = jwtPayload(backendPayload.getChain().get(0));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> extraData = (Map<String, Object>) backendIdentity.get("extraData");
+        assertEquals("", extraData.get("XUID"));
+        assertEquals("", backendSkinData(session).get("PlayFabId"));
         assertEquals(1, players.size());
         assertEquals(1, rosterChanges.get());
 
@@ -432,6 +456,18 @@ final class DirectFrontendServiceTest {
     }
 
     private static final UUID ACCOUNT_ID = UUID.fromString("12345678-1234-5678-9abc-def012345678");
+
+    private static JSONObject backendSkinData(DirectFrontendSession session) throws Exception {
+        JsonWebSignature clientJwt = new JsonWebSignature();
+        clientJwt.setCompactSerialization(session.proxyConnection().backendLogin().getClientJwt());
+        return new JSONObject(JsonUtil.parseJson(clientJwt.getUnverifiedPayload()));
+    }
+
+    private static JSONObject jwtPayload(String jwt) throws Exception {
+        JsonWebSignature signature = new JsonWebSignature();
+        signature.setCompactSerialization(jwt);
+        return new JSONObject(JsonUtil.parseJson(signature.getUnverifiedPayload()));
+    }
 
     private static final class RecordingTransport implements FrontendTransport {
         private final CountDownLatch disconnected = new CountDownLatch(1);

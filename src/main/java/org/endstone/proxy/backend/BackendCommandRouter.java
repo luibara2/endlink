@@ -49,7 +49,7 @@ public final class BackendCommandRouter {
         // Administrators are exempt: the cooldown exists so an unattended macro cannot turn one
         // player into a connection flood against a backend, and someone who can already move the
         // whole network is not that threat.
-        boolean admin = permissions.isAdmin(sender.xuid(), sender.name());
+        boolean admin = permissions.isAdmin(sender.authorizationId(), sender.name());
         if (!admin && !connection.claimProxyCommandSlot(security.commandCooldownMillis())) {
             sender.sendMessage("You are using proxy commands too quickly. Try again in a moment.");
             return;
@@ -97,7 +97,7 @@ public final class BackendCommandRouter {
             System.out.printf(
                     "Refused %s (%s) self-service access to restricted backend %s.%n",
                     connection.clientLogin().authData().displayName(),
-                    connection.clientLogin().authData().xuid(),
+                    connection.clientLogin().authData().authorizationId(),
                     backend.name()
             );
             BackendSwitcher.sendMessage(connection, "Unknown server: " + backend.name());
@@ -108,7 +108,7 @@ public final class BackendCommandRouter {
 
     private boolean mayJoin(ProxyConnection connection, String backendName) {
         return permissions.mayJoinBackend(
-                connection.clientLogin().authData().xuid(),
+                connection.clientLogin().authData().authorizationId(),
                 connection.clientLogin().authData().displayName(),
                 backendName
         );

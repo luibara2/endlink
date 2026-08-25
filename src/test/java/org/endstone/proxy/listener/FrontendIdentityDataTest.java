@@ -5,7 +5,6 @@ import org.endstone.proxy.frontend.FrontendDescriptor;
 import org.endstone.proxy.protocol.CanonicalProtocol;
 import org.junit.jupiter.api.Test;
 
-import java.math.BigInteger;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -27,15 +26,17 @@ final class FrontendIdentityDataTest {
                 new AuthenticatedFrontendIdentity(ACCOUNT_ID, "NewName")
         );
 
-        assertEquals(beforeRename.xuid(), afterRename.xuid());
+        assertEquals(beforeRename.principalId(), afterRename.principalId());
         assertEquals(beforeRename.deviceId(), afterRename.deviceId());
         assertEquals(beforeRename.clientRandomId(), afterRename.clientRandomId());
         assertEquals("*OldName", beforeRename.displayName());
         assertEquals("*NewName", afterRename.displayName());
-        assertEquals("15931210415940461854", beforeRename.xuid());
+        assertEquals(
+                "direct-frontend:java:12345678-1234-5678-9abc-def012345678",
+                beforeRename.principalId()
+        );
         assertEquals(UUID.fromString("3de1f051-fb99-8958-ad7b-8056ab5e9c84"), beforeRename.deviceId());
         assertEquals(2292219967685525614L, beforeRename.clientRandomId());
-        new BigInteger(beforeRename.xuid());
     }
 
     @Test
@@ -45,7 +46,7 @@ final class FrontendIdentityDataTest {
         FrontendIdentityData javaIdentity = FrontendIdentityData.derive(descriptor("java"), identity);
         FrontendIdentityData anotherIdentity = FrontendIdentityData.derive(descriptor("another"), identity);
 
-        assertNotEquals(javaIdentity.xuid(), anotherIdentity.xuid());
+        assertNotEquals(javaIdentity.principalId(), anotherIdentity.principalId());
         assertNotEquals(javaIdentity.deviceId(), anotherIdentity.deviceId());
     }
 

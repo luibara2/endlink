@@ -297,7 +297,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
     private boolean advertiseCommand(String commandName) {
         return !passthroughCommands.contains(commandName.toLowerCase(Locale.ROOT))
                 && permissions.allows(
-                        connection.clientLogin().authData().xuid(),
+                        connection.clientLogin().authData().authorizationId(),
                         connection.clientLogin().authData().displayName(),
                         commandName
                 );
@@ -309,10 +309,10 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
      * be refused — and cannot be used to discover that the backend exists at all.
      */
     private java.util.List<String> visibleBackendNames() {
-        String xuid = connection.clientLogin().authData().xuid();
+        String authorizationId = connection.clientLogin().authData().authorizationId();
         String displayName = connection.clientLogin().authData().displayName();
         return backendDirectory.backendNames().stream()
-                .filter(name -> permissions.mayJoinBackend(xuid, displayName, name))
+                .filter(name -> permissions.mayJoinBackend(authorizationId, displayName, name))
                 .toList();
     }
 

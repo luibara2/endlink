@@ -70,8 +70,8 @@ public record PermissionsConfig(Set<String> admins, Set<String> adminCommands, S
         return new PermissionsConfig(admins, adminCommands, adminBackends);
     }
 
-    public boolean isAdmin(String xuid, String displayName) {
-        return admins.contains(normalize(xuid)) || admins.contains(normalize(displayName));
+    public boolean isAdmin(String authorizationId, String displayName) {
+        return admins.contains(normalize(authorizationId)) || admins.contains(normalize(displayName));
     }
 
     public boolean isAdminCommand(String commandName) {
@@ -84,9 +84,9 @@ public record PermissionsConfig(Set<String> admins, Set<String> adminCommands, S
         return ALWAYS_ADMIN.contains(normalized) || adminCommands.contains(normalized);
     }
 
-    /** Whether the player identified by {@code xuid}/{@code displayName} may run {@code commandName}. */
-    public boolean allows(String xuid, String displayName, String commandName) {
-        return !isAdminCommand(commandName) || isAdmin(xuid, displayName);
+    /** Whether the account/name pair may run {@code commandName}. */
+    public boolean allows(String authorizationId, String displayName, String commandName) {
+        return !isAdminCommand(commandName) || isAdmin(authorizationId, displayName);
     }
 
     public boolean isAdminBackend(String backendName) {
@@ -104,8 +104,8 @@ public record PermissionsConfig(Set<String> admins, Set<String> adminCommands, S
      * forced host. Do not list a restricted backend as a failover target or a forced host unless you
      * mean anyone to be able to land there.</p>
      */
-    public boolean mayJoinBackend(String xuid, String displayName, String backendName) {
-        return !isAdminBackend(backendName) || isAdmin(xuid, displayName);
+    public boolean mayJoinBackend(String authorizationId, String displayName, String backendName) {
+        return !isAdminBackend(backendName) || isAdmin(authorizationId, displayName);
     }
 
     private static Set<String> lowercased(Collection<String> values) {

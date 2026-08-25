@@ -112,7 +112,10 @@ public final class OfflineLoginForge {
         long timestamp = System.currentTimeMillis();
         Date notBefore = new Date(timestamp - TimeUnit.HOURS.toMillis(6));
         Date expires = new Date(timestamp + TimeUnit.HOURS.toMillis(6));
-        UUID legacyUuid = UUID.nameUUIDFromBytes(("pocket-auth-1-xuid:" + authData.xuid()).getBytes(StandardCharsets.UTF_8));
+        String legacyIdentity = authData.xuid().isEmpty()
+                ? "pocket-auth-1-principal:" + authData.principalId()
+                : "pocket-auth-1-xuid:" + authData.xuid();
+        UUID legacyUuid = UUID.nameUUIDFromBytes(legacyIdentity.getBytes(StandardCharsets.UTF_8));
 
         JwtClaims claims = new JwtClaims();
         claims.setNotBefore(NumericDate.fromMilliseconds(notBefore.getTime()));
@@ -122,7 +125,7 @@ public final class OfflineLoginForge {
         // Microsoft's franchise multiplayer token (see gophertunnel's tokenClaims).
         claims.setClaim("cpk", publicKey);
         claims.setClaim("leguuid", legacyUuid.toString());
-        claims.setClaim("mid", playFabId(skinData, authData.xuid()));
+        claims.setClaim("mid", playFabId(skinData, authData));
         claims.setClaim("nid", "");
         claims.setClaim("nname", "");
         claims.setClaim("pid", "");
@@ -138,15 +141,18 @@ public final class OfflineLoginForge {
         return compact(signature);
     }
 
-    private static String playFabId(JSONObject skinData, String xuid) {
+    private static String playFabId(JSONObject skinData, AuthData authData) {
+        if (authData.xuid().isEmpty()) {
+            return "";
+        }
         Object value = skinData == null ? null : skinData.get("PlayFabId");
         if (value instanceof String playFabId && !playFabId.isBlank()) {
             return playFabId;
         }
         try {
-            return new BigInteger(xuid).toString(16).toUpperCase();
+            return new BigInteger(authData.xuid()).toString(16).toUpperCase();
         } catch (NumberFormatException exception) {
-            return Integer.toHexString(xuid.hashCode()).toUpperCase();
+            return Integer.toHexString(authData.xuid().hashCode()).toUpperCase();
         }
     }
 
@@ -203,7 +209,7 @@ public final class OfflineLoginForge {
     }
 
     /**
-     * A stable offline identity for the backend, derived from the player's XUID.
+     * A stable offline identity for the backend, derived from the authenticated principal.
      *
      * <p>This is what makes a proxied player a <em>returning</em> player rather than a new one.
      * BDS 1.26.10+ takes identity from a PlayFab-signed OIDC token and refuses the self-signed one a
@@ -215,13 +221,16 @@ public final class OfflineLoginForge {
      * inventory, default gamemode. Only state the proxy itself owns (the verifier plugin's operator
      * store) survives, which is exactly the split that shows up in practice.</p>
      *
-     * <p>Derived from the XUID rather than random so it is identical on every join and across every
-     * backend, which is the entire point — and deliberately namespaced so it cannot collide with a
-     * genuine self-signed id from an unauthenticated client.</p>
+     * <p>Derived from the account principal rather than random so it is identical on every join and
+     * across every backend. Genuine Bedrock players retain the legacy XUID-derived value; direct
+     * frontends use their authority-qualified principal and never manufacture an XUID.</p>
      */
     private static String stableSelfSignedId(AuthData authData) {
+        String identity = authData.xuid().isEmpty()
+                ? "endstone-proxy-self-signed-principal:" + authData.principalId()
+                : "endstone-proxy-self-signed:" + authData.xuid();
         return UUID.nameUUIDFromBytes(
-                ("endstone-proxy-self-signed:" + authData.xuid()).getBytes(StandardCharsets.UTF_8)).toString();
+                identity.getBytes(StandardCharsets.UTF_8)).toString();
     }
 
     private static JSONObject backendSkinData(
@@ -233,6 +242,9 @@ public final class OfflineLoginForge {
     ) {
         JSONObject backendSkinData = new JSONObject();
         backendSkinData.putAll(skinData);
+        if (authData.xuid().isEmpty()) {
+            backendSkinData.put("PlayFabId", "");
+        }
 
         // Only fill it in when the client left it blank: a client that supplies its own self-signed
         // id is already telling the backend who it is, and overriding that would move the player's

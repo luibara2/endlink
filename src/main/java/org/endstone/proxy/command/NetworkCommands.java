@@ -51,11 +51,11 @@ public final class NetworkCommands {
      * @return false when the sender may not run this command, having been told so
      */
     public boolean authorize(CommandSender sender, String commandName) {
-        if (sender.isConsole() || permissions.allows(sender.xuid(), sender.name(), commandName)) {
+        if (sender.isConsole() || permissions.allows(sender.authorizationId(), sender.name(), commandName)) {
             return true;
         }
         System.out.printf("Denied /%s from %s (%s): not permitted.%n",
-                commandName, sender.name(), sender.xuid());
+                commandName, sender.name(), sender.authorizationId());
         sender.sendMessage("You do not have permission to use /" + commandName + ".");
         return false;
     }

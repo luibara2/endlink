@@ -33,7 +33,7 @@ tasks.withType<Jar>().configureEach {
     manifest {
         attributes["Implementation-Title"] = "Endlink"
         attributes["Implementation-Version"] = project.version
-        attributes["Endlink-Plugin-API-Version"] = "1"
+        attributes["Endlink-Plugin-API-Version"] = "2"
     }
 }
 

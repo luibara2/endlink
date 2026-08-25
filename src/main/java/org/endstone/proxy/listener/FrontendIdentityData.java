@@ -9,8 +9,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 
-/** Stable Bedrock-facing identity fields derived from an authenticated frontend account. */
-record FrontendIdentityData(String displayName, String xuid, UUID deviceId, long clientRandomId) {
+/** Stable backend-facing identity fields derived from an authenticated frontend account. */
+record FrontendIdentityData(String displayName, String principalId, UUID deviceId, long clientRandomId) {
     private static final String DOMAIN = "org.endstone.proxy.frontend.identity.v1";
     private static final int MAX_BACKEND_NAME_LENGTH = 64;
 
@@ -18,12 +18,6 @@ record FrontendIdentityData(String displayName, String xuid, UUID deviceId, long
             FrontendDescriptor descriptor,
             AuthenticatedFrontendIdentity identity
     ) {
-        byte[] xuidHash = digest("xuid", descriptor.id(), identity.accountId());
-        long xuidBits = ByteBuffer.wrap(xuidHash).getLong();
-        if (xuidBits == 0) {
-            xuidBits = 1;
-        }
-
         byte[] deviceHash = digest("device", descriptor.id(), identity.accountId());
         ByteBuffer deviceBytes = ByteBuffer.wrap(deviceHash);
         long deviceMost = deviceBytes.getLong();
@@ -47,7 +41,7 @@ record FrontendIdentityData(String displayName, String xuid, UUID deviceId, long
 
         return new FrontendIdentityData(
                 displayName,
-                Long.toUnsignedString(xuidBits),
+                "direct-frontend:" + descriptor.id() + ":" + identity.accountId(),
                 new UUID(deviceMost, deviceLeast),
                 clientRandomId
         );

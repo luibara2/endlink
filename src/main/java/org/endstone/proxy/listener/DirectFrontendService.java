@@ -242,7 +242,12 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
             try {
                 KeyPair keyPair = BedrockCrypto.createKeyPair();
                 ClientLogin login = new ClientLogin(
-                        new AuthData(identity.displayName(), request.identity().accountId(), identity.xuid()),
+                        new AuthData(
+                                identity.displayName(),
+                                request.identity().accountId(),
+                                "",
+                                identity.principalId()
+                        ),
                         FrontendClientData.create(descriptor, request, identity),
                         keyPair.getPublic(),
                         request.clientAddress()
@@ -279,7 +284,8 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                 session.setProxyConnection(connection);
 
                 ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
-                if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID) {
+                if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_IDENTITY
+                        || registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID) {
                     session.reject();
                     return rejected(
                             FrontendOpenResult.RejectionCode.DUPLICATE_IDENTITY,
@@ -319,10 +325,10 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
 
                 notifyPlayerCountChanged();
                 System.out.printf(
-                        "Player %s (direct frontend %s, backend XUID %s) joined the proxy from %s.%n",
+                        "Player %s (direct frontend %s, principal %s) joined the proxy from %s.%n",
                         identity.displayName(),
                         descriptor.id(),
-                        identity.xuid(),
+                        identity.principalId(),
                         request.clientAddress()
                 );
                 return accepted;

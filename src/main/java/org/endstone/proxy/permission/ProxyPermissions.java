@@ -38,11 +38,11 @@ import java.util.TreeSet;
  * </ul>
  *
  * <h2>Identity</h2>
- * <p>A subject is an XUID or a gamertag, matched case-insensitively against either — the same rule
- * the config list uses. XUIDs are the durable choice; a gamertag can be changed by its owner, and a
- * released one can be claimed by someone else. Granting by name is supported because it is what an
- * operator has to hand at the console, and because a player who has never connected has no XUID the
- * proxy knows.</p>
+ * <p>A subject is an authorization id or a display name, matched case-insensitively against either
+ * — the same rule the config list uses. A Bedrock authorization id is its genuine XUID; a direct
+ * frontend uses its authority-qualified principal. These ids are the durable choice because a name
+ * can be changed by its owner and a released one can be claimed by somebody else. Granting by name
+ * remains supported because it is what an operator usually has to hand at the console.</p>
  *
  * <p>Reads happen on every command and from several event loops, so the map is guarded and handed
  * out only as copies.</p>
@@ -98,8 +98,9 @@ public final class ProxyPermissions {
 
     // ---------------------------------------------------------------- queries
 
-    public boolean isAdmin(String xuid, String displayName) {
-        return config.isAdmin(xuid, displayName) || hasNode(xuid, displayName, ADMIN);
+    public boolean isAdmin(String authorizationId, String displayName) {
+        return config.isAdmin(authorizationId, displayName)
+                || hasNode(authorizationId, displayName, ADMIN);
     }
 
     public boolean isAdminCommand(String commandName) {
@@ -111,24 +112,24 @@ public final class ProxyPermissions {
     }
 
     /** Whether this player may run {@code commandName}. */
-    public boolean allows(String xuid, String displayName, String commandName) {
+    public boolean allows(String authorizationId, String displayName, String commandName) {
         if (!config.isAdminCommand(commandName)) {
             return true;
         }
-        return isAdmin(xuid, displayName)
-                || hasNode(xuid, displayName, COMMAND_PREFIX + normalize(commandName));
+        return isAdmin(authorizationId, displayName)
+                || hasNode(authorizationId, displayName, COMMAND_PREFIX + normalize(commandName));
     }
 
     /**
      * Whether this player may send <em>themselves</em> to a backend. Deliberately not consulted by
      * {@code /send}, failover or forced hosts — see {@link PermissionsConfig#mayJoinBackend}.
      */
-    public boolean mayJoinBackend(String xuid, String displayName, String backendName) {
+    public boolean mayJoinBackend(String authorizationId, String displayName, String backendName) {
         if (!config.isAdminBackend(backendName)) {
             return true;
         }
-        return isAdmin(xuid, displayName)
-                || hasNode(xuid, displayName, SERVER_PREFIX + normalize(backendName));
+        return isAdmin(authorizationId, displayName)
+                || hasNode(authorizationId, displayName, SERVER_PREFIX + normalize(backendName));
     }
 
     /** Nodes granted at runtime to this subject, not counting anything the config gives them. */
@@ -201,10 +202,10 @@ public final class ProxyPermissions {
 
     // ---------------------------------------------------------------- interns
 
-    private boolean hasNode(String xuid, String displayName, String node) {
+    private boolean hasNode(String authorizationId, String displayName, String node) {
         String wanted = normalize(node);
         synchronized (this) {
-            return contains(grants.get(normalize(xuid)), wanted)
+            return contains(grants.get(normalize(authorizationId)), wanted)
                     || contains(grants.get(normalize(displayName)), wanted);
         }
     }
@@ -221,10 +222,10 @@ public final class ProxyPermissions {
         if (node.isEmpty()) {
             throw new IllegalArgumentException("node cannot be blank");
         }
-        // A subject containing '=' or a node containing ',' would not survive the round trip
-        // through the properties file, and would come back as a different permission.
-        if (subject.indexOf('=') >= 0 || subject.indexOf(':') >= 0) {
-            throw new IllegalArgumentException("subject cannot contain '=' or ':'");
+        // Properties.store escapes ':' in keys, which direct-frontend principals require. Keep '='
+        // forbidden so hand-edited files cannot make an ambiguous-looking subject.
+        if (subject.indexOf('=') >= 0) {
+            throw new IllegalArgumentException("subject cannot contain '='");
         }
         if (node.indexOf(',') >= 0) {
             throw new IllegalArgumentException("node cannot contain ','");

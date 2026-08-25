@@ -185,7 +185,8 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
             );
 
             ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
-            if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID) {
+            if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID
+                    || registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_IDENTITY) {
                 session.disconnect("This Xbox account is already connected to the proxy");
                 connection = null;
                 clientEncryptionKey = null;

@@ -25,6 +25,11 @@ final class PlayerCommandSender implements CommandSender {
     }
 
     @Override
+    public String authorizationId() {
+        return connection.clientLogin().authData().authorizationId();
+    }
+
+    @Override
     public boolean isConsole() {
         return false;
     }

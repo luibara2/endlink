@@ -40,13 +40,13 @@ public final class ReconnectRoutes {
         this.ttlMillis = ttlMillis < 1 ? DEFAULT_TTL_MILLIS : ttlMillis;
     }
 
-    /** Keyed on XUID, which is the one identifier that survives a reconnect unchanged. */
-    public void remember(String xuid, String backendName) {
-        if (isBlank(xuid) || isBlank(backendName)) {
+    /** Keyed on the authority-qualified principal that survives a reconnect unchanged. */
+    public void remember(String principalId, String backendName) {
+        if (isBlank(principalId) || isBlank(backendName)) {
             return;
         }
         prune();
-        routes.put(xuid, new Route(backendName, clock.millis() + ttlMillis));
+        routes.put(principalId, new Route(backendName, clock.millis() + ttlMillis));
     }
 
     /**
@@ -56,20 +56,20 @@ public final class ReconnectRoutes {
      * fails for some other reason the player falls back to the ordinary join path, which is the
      * right outcome — retrying a route the client could not use once is not obviously better.</p>
      */
-    public String take(String xuid) {
-        if (isBlank(xuid)) {
+    public String take(String principalId) {
+        if (isBlank(principalId)) {
             return null;
         }
-        Route route = routes.remove(xuid);
+        Route route = routes.remove(principalId);
         if (route == null) {
             return null;
         }
         return route.expiresAtMillis() < clock.millis() ? null : route.backendName();
     }
 
-    public void forget(String xuid) {
-        if (!isBlank(xuid)) {
-            routes.remove(xuid);
+    public void forget(String principalId) {
+        if (!isBlank(principalId)) {
+            routes.remove(principalId);
         }
     }
 

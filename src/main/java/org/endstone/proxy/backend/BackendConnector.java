@@ -232,7 +232,7 @@ public final class BackendConnector {
             return false;
         }
 
-        reconnectRoutes.remember(connection.clientLogin().authData().xuid(), backend.name());
+        reconnectRoutes.remember(connection.clientLogin().authData().principalId(), backend.name());
         System.out.printf(
                 "Sending %s to %s by reconnect via %s:%d (it numbers block ids differently to the world"
                         + " they logged into).%n",
@@ -297,7 +297,7 @@ public final class BackendConnector {
         // backend a handoff could not, and dropping them on the default one instead would look like
         // the move had simply failed.
         BackendConfig pending = backendDirectory
-                .find(String.valueOf(reconnectRoutes.take(connection.clientLogin().authData().xuid())))
+                .find(String.valueOf(reconnectRoutes.take(connection.clientLogin().authData().principalId())))
                 .orElse(null);
         if (pending != null) {
             System.out.printf(

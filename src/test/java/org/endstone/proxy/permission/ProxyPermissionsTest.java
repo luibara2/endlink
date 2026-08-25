@@ -64,6 +64,24 @@ class ProxyPermissionsTest {
     }
 
     @Test
+    void directFrontendPrincipalCanBeGrantedAndSurvivesARestart(@TempDir Path directory) {
+        String principal = "direct-frontend:java:12345678-1234-5678-9abc-def012345678";
+        Path file = directory.resolve("permissions.properties");
+        ProxyPermissions first = ProxyPermissions.load(CONFIG, file);
+
+        assertTrue(first.grant(principal, "command.send"));
+        assertTrue(first.allows(principal, "*Player", "send"));
+
+        ProxyPermissions reloaded = ProxyPermissions.load(CONFIG, file);
+        assertTrue(reloaded.allows(principal, "*RenamedPlayer", "send"));
+        assertFalse(reloaded.allows(
+                "direct-frontend:java:aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+                "*Player",
+                "send"
+        ));
+    }
+
+    @Test
     void aRestrictedBackendNeedsItsOwnNode() {
         ProxyPermissions permissions = permissions();
 
@@ -114,10 +132,9 @@ class ProxyPermissionsTest {
     void refusesSubjectsAndNodesThatWouldNotSurviveTheFile() {
         ProxyPermissions permissions = permissions();
 
-        // '=' and ':' are the properties-file separators, and ',' separates nodes — any of them
-        // would read back as a different permission than the one granted.
+        // '=' is kept out of subjects so hand-edited property keys remain unambiguous; ',' separates
+        // nodes. Colons are deliberately valid because authority-qualified principals require them.
         assertThrows(IllegalArgumentException.class, () -> permissions.grant("a=b", "admin"));
-        assertThrows(IllegalArgumentException.class, () -> permissions.grant("a:b", "admin"));
         assertThrows(IllegalArgumentException.class, () -> permissions.grant("Steve", "a,b"));
         assertThrows(IllegalArgumentException.class, () -> permissions.grant("", "admin"));
     }

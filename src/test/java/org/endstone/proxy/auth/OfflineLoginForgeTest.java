@@ -197,6 +197,43 @@ class OfflineLoginForgeTest {
         assertEquals("backend.example.com:19133", skinData(packet).get("ServerAddress"));
     }
 
+    @Test
+    void directFrontendLoginDoesNotManufactureXboxOrPlayFabClaims() throws Exception {
+        KeyPair keyPair = BedrockCrypto.createKeyPair();
+        UUID accountId = UUID.fromString("12345678-1234-5678-9abc-def012345678");
+        JSONObject skinData = new JSONObject();
+        skinData.put("PlayFabId", "SHOULD_NOT_SURVIVE");
+        AuthData authData = new AuthData(
+                "*Player",
+                accountId,
+                "",
+                "direct-frontend:java:" + accountId
+        );
+        ClientLogin clientLogin = new ClientLogin(authData, skinData, keyPair.getPublic());
+
+        LoginPacket packet = new OfflineLoginForge().forgeOidcLogin(
+                keyPair,
+                clientLogin,
+                975,
+                "1.26.20",
+                "backend.example.com:19133"
+        );
+
+        DualPayload payload = assertInstanceOf(DualPayload.class, packet.getAuthPayload());
+        JSONObject legacyClaims = jwtPayload(payload.getChain().get(0));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> extraData = (Map<String, Object>) legacyClaims.get("extraData");
+        assertEquals("", extraData.get("XUID"));
+
+        JSONObject claims = jwtPayload(payload.getToken());
+        assertEquals("", claims.get("xid"));
+        assertEquals("", claims.get("mid"));
+        assertEquals("*Player", claims.get("xname"));
+        assertEquals(accountId.toString(), claims.get("identity"));
+        assertEquals("", skinData(packet).get("PlayFabId"));
+        assertEquals("direct-frontend:java:" + accountId, authData.authorizationId());
+    }
+
     private static JSONObject skinData(LoginPacket packet) throws Exception {
         JsonWebSignature clientJwt = new JsonWebSignature();
         clientJwt.setCompactSerialization(packet.getClientJwt());

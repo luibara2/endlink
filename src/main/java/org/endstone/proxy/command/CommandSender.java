@@ -13,8 +13,13 @@ import org.endstone.proxy.backend.ProxyConnection;
 public interface CommandSender {
     String name();
 
-    /** The XUID this sender is authorised as, or an empty string for the console. */
+    /** The sender's genuine Xbox XUID, or empty for a non-Xbox frontend or the console. */
     String xuid();
+
+    /** The stable subject used for permission checks. Existing Xbox senders retain their XUID. */
+    default String authorizationId() {
+        return xuid();
+    }
 
     /** The console answers true and bypasses every permission check. */
     boolean isConsole();
