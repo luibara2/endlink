@@ -10,6 +10,7 @@ import org.endstone.proxy.palette.BackendPaletteStore;
 import org.endstone.proxy.palette.CrossBackendPalette;
 import org.endstone.proxy.resource.BackendPackCache;
 import org.endstone.proxy.resource.ProxyResourcePackRegistry;
+import org.endstone.proxy.session.ProxyClientSession;
 import org.endstone.proxy.session.ProxySessionProfile;
 
 import java.security.KeyPair;
@@ -37,7 +38,7 @@ public final class ProxyConnection {
      */
     private static final int MAX_DEFERRED_SWITCH_WORLD_STATE = 8192;
 
-    private final org.endstone.proxy.listener.ListenerSession client;
+    private final ProxyClientSession client;
     private ProxySessionProfile sessionProfile;
     private final ClientLogin clientLogin;
     private final KeyPair keyPair;
@@ -103,7 +104,7 @@ public final class ProxyConnection {
     private int forwardedLevelChunks;
 
     public ProxyConnection(
-            org.endstone.proxy.listener.ListenerSession client,
+            ProxyClientSession client,
             ProxySessionProfile sessionProfile,
             ClientLogin clientLogin,
             KeyPair keyPair,
@@ -114,7 +115,7 @@ public final class ProxyConnection {
     }
 
     public ProxyConnection(
-            org.endstone.proxy.listener.ListenerSession client,
+            ProxyClientSession client,
             ProxySessionProfile sessionProfile,
             ClientLogin clientLogin,
             KeyPair keyPair,
@@ -127,7 +128,7 @@ public final class ProxyConnection {
     }
 
     public ProxyConnection(
-            org.endstone.proxy.listener.ListenerSession client,
+            ProxyClientSession client,
             ProxySessionProfile sessionProfile,
             ClientLogin clientLogin,
             KeyPair keyPair,
@@ -148,7 +149,7 @@ public final class ProxyConnection {
         this.backendPackCache = backendPackCache != null ? backendPackCache : BackendPackCache.disabled();
     }
 
-    public org.endstone.proxy.listener.ListenerSession client() {
+    public ProxyClientSession client() {
         return client;
     }
 

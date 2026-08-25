@@ -6,7 +6,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackDataInfoPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePacksInfoPacket;
-import org.endstone.proxy.listener.ListenerSession;
+import org.endstone.proxy.session.ProxyClientSession;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -686,7 +686,7 @@ public final class ProxyResourcePackRegistry {
     }
 
     /** Send ResourcePackDataInfoPacket to client for a proxy pack. */
-    public void sendDataInfo(ListenerSession client, UUID packId) {
+    public void sendDataInfo(ProxyClientSession client, UUID packId) {
         ProxyResourcePackEntry pack = packsByUuid.get(packId);
         if (pack == null) return;
 
@@ -704,7 +704,7 @@ public final class ProxyResourcePackRegistry {
     }
 
     /** Send a ResourcePackChunkDataPacket to client for a proxy pack chunk. */
-    public void sendChunk(ListenerSession client, UUID packId, int chunkIndex) {
+    public void sendChunk(ProxyClientSession client, UUID packId, int chunkIndex) {
         ProxyResourcePackEntry pack = packsByUuid.get(packId);
         if (pack == null) return;
 

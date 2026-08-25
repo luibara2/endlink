@@ -308,7 +308,7 @@ public final class BackendSwitchReset {
     }
 
     private void scheduleInitFallback(ProxyConnection connection) {
-        connection.client().getPeer().getChannel().eventLoop().schedule(() -> {
+        connection.client().executor().schedule(() -> {
             long runtimeEntityId = connection.consumePendingPostSwitchInit(backend);
             if (runtimeEntityId <= 0) {
                 return;
@@ -417,7 +417,7 @@ public final class BackendSwitchReset {
     }
 
     private void scheduleAckFallback(ProxyConnection connection) {
-        connection.client().getPeer().getChannel().eventLoop().schedule(() -> {
+        connection.client().executor().schedule(() -> {
             if (!isActive()) {
                 return;
             }

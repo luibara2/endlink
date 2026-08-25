@@ -1,15 +1,18 @@
 package org.endstone.proxy.listener;
 
+import io.netty.util.concurrent.EventExecutor;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
+import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.endstone.proxy.backend.ProxyConnection;
+import org.endstone.proxy.session.ProxyClientSession;
 import org.endstone.proxy.session.ProxySessionProfile;
 
 import java.util.function.Consumer;
 
-public final class ListenerSession extends BedrockServerSession {
+public final class ListenerSession extends BedrockServerSession implements ProxyClientSession {
     private final Consumer<ListenerSession> closeListener;
     private BedrockCodec clientCodec;
     private ProxySessionProfile sessionProfile;
@@ -22,18 +25,22 @@ public final class ListenerSession extends BedrockServerSession {
         this.closeListener = closeListener;
     }
 
+    @Override
     public ProxySessionProfile sessionProfile() {
         return sessionProfile;
     }
 
+    @Override
     public void setSessionProfile(ProxySessionProfile sessionProfile) {
         this.sessionProfile = sessionProfile;
     }
 
+    @Override
     public ProxyConnection proxyConnection() {
         return proxyConnection;
     }
 
+    @Override
     public void setProxyConnection(ProxyConnection proxyConnection) {
         this.proxyConnection = proxyConnection;
     }
@@ -55,12 +62,23 @@ public final class ListenerSession extends BedrockServerSession {
         this.throttled = throttled;
     }
 
+    @Override
     public BedrockCodec clientCodec() {
         return clientCodec;
     }
 
     public void setClientCodec(BedrockCodec clientCodec) {
         this.clientCodec = clientCodec;
+    }
+
+    @Override
+    public BedrockCodecHelper codecHelper() {
+        return getPeer().getCodecHelper();
+    }
+
+    @Override
+    public EventExecutor executor() {
+        return getPeer().getChannel().eventLoop();
     }
 
     @Override

@@ -12,6 +12,7 @@ import org.cloudburstmc.protocol.common.DefinitionRegistry;
 import org.cloudburstmc.protocol.common.NamedDefinition;
 import org.cloudburstmc.protocol.common.SimpleDefinitionRegistry;
 import org.endstone.proxy.palette.ItemPaletteMapping;
+import org.endstone.proxy.session.ProxyClientSession;
 
 public final class CodecDefinitionState {
     private static final DefinitionRegistry<BlockDefinition> UNKNOWN_BLOCKS = new UnknownBlockDefinitionRegistry();
@@ -25,13 +26,21 @@ public final class CodecDefinitionState {
         session.getPeer().getCodecHelper().setItemDefinitions(UNKNOWN_ITEMS);
     }
 
-    public static void syncFromStartGame(BedrockSession backend, BedrockSession client, StartGamePacket packet) {
+    public static void syncFromStartGame(
+            BedrockSession backend,
+            ProxyClientSession client,
+            StartGamePacket packet
+    ) {
         if (!packet.getItemDefinitions().isEmpty()) {
             syncItemDefinitions(backend, client, packet.getItemDefinitions());
         }
     }
 
-    public static void syncFromItemComponents(BedrockSession backend, BedrockSession client, ItemComponentPacket packet) {
+    public static void syncFromItemComponents(
+            BedrockSession backend,
+            ProxyClientSession client,
+            ItemComponentPacket packet
+    ) {
         syncItemDefinitions(backend, client, packet.getItems());
     }
 
@@ -42,12 +51,20 @@ public final class CodecDefinitionState {
      * the other side, which is what renumbers every item on re-encode without touching a serializer.
      * See {@link ItemPaletteMapping}.</p>
      */
-    public static void installItemMapping(BedrockSession backend, BedrockSession client, ItemPaletteMapping mapping) {
+    public static void installItemMapping(
+            BedrockSession backend,
+            ProxyClientSession client,
+            ItemPaletteMapping mapping
+    ) {
         backend.getPeer().getCodecHelper().setItemDefinitions(mapping.backendSide());
-        client.getPeer().getCodecHelper().setItemDefinitions(mapping.clientSide());
+        client.codecHelper().setItemDefinitions(mapping.clientSide());
     }
 
-    public static void syncFromCameraPresets(BedrockSession backend, BedrockSession client, CameraPresetsPacket packet) {
+    public static void syncFromCameraPresets(
+            BedrockSession backend,
+            ProxyClientSession client,
+            CameraPresetsPacket packet
+    ) {
         SimpleDefinitionRegistry.Builder<NamedDefinition> builder = SimpleDefinitionRegistry.builder();
         for (int i = 0; i < packet.getPresets().size(); i++) {
             builder.add(CameraPresetDefinition.from(packet.getPresets().get(i), i));
@@ -55,12 +72,12 @@ public final class CodecDefinitionState {
 
         DefinitionRegistry<NamedDefinition> definitions = builder.build();
         backend.getPeer().getCodecHelper().setCameraPresetDefinitions(definitions);
-        client.getPeer().getCodecHelper().setCameraPresetDefinitions(definitions);
+        client.codecHelper().setCameraPresetDefinitions(definitions);
     }
 
     private static void syncItemDefinitions(
             BedrockSession backend,
-            BedrockSession client,
+            ProxyClientSession client,
             Iterable<? extends ItemDefinition> itemDefinitions
     ) {
         SimpleDefinitionRegistry.Builder<ItemDefinition> builder = SimpleDefinitionRegistry.builder();
@@ -72,7 +89,7 @@ public final class CodecDefinitionState {
 
         DefinitionRegistry<ItemDefinition> definitions = builder.build();
         backend.getPeer().getCodecHelper().setItemDefinitions(definitions);
-        client.getPeer().getCodecHelper().setItemDefinitions(definitions);
+        client.codecHelper().setItemDefinitions(definitions);
     }
 
     public static DefinitionRegistry<BlockDefinition> unknownBlockDefinitions() {

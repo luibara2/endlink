@@ -1756,7 +1756,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
      * the packs still unlearned, which is exactly the state the proxy was in before it tried.
      */
     private void schedulePackFetchDeadline(BackendPackFetch fetch) {
-        connection.client().getPeer().getChannel().eventLoop().schedule(() -> {
+        connection.client().executor().schedule(() -> {
             if (!fetch.isFinished()) {
                 fetch.abandon("the backend stopped sending after " + PACK_FETCH_TIMEOUT_MILLIS + "ms");
             }
