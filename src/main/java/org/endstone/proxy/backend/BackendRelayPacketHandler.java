@@ -645,7 +645,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             if (PACKET_TRACE_MILLIS > 0) {
                 System.out.printf(
                         "Enabled detailed packet trace for %s for %dms after DeathInfoPacket at +%dms.%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         PACKET_TRACE_MILLIS,
                         connection.elapsedMillis()
                 );
@@ -675,7 +675,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             if (PACKET_TRACE_MILLIS > 0) {
                 System.out.printf(
                         "Enabled detailed packet trace for %s for %dms after AvailableCommands at +%dms.%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         PACKET_TRACE_MILLIS,
                         connection.elapsedMillis()
                 );
@@ -979,16 +979,16 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     private void flushPendingInitialClientboundIfReady() {
         if (pendingInitialClientbound.isEmpty()
                 || !connection.hasInitialLoadingScreenStarted()
-                || !connection.client().isConnected()
+                || !connection.clientSession().isConnected()
                 || !hasPendingInitialLevelChunk()) {
             return;
         }
         System.out.printf(
                 "Flushing %d buffered initial clientbound packet(s) for %s after real loading-screen start and first LevelChunk.%n",
                 pendingInitialClientbound.size(),
-                connection.client().getSocketAddress()
+                connection.clientSession().getSocketAddress()
         );
-        while (!pendingInitialClientbound.isEmpty() && connection.client().isConnected()) {
+        while (!pendingInitialClientbound.isEmpty() && connection.clientSession().isConnected()) {
             PendingInitialClientbound pending = pendingInitialClientbound.removeFirst();
             boolean sent = sendTranslatedClientbound(pending.packet(), pending.originalName(), pending.traceSequence(), true);
             if (isBiomeDefinitionPacket(pending.packet())) {
@@ -1076,7 +1076,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     private void flushDeferredInitialChunkRadiusUpdatedIfReady() {
         if (deferredInitialChunkRadiusUpdated == null
                 || !connection.hasInitialClientChunkCacheStatusSeen()
-                || !connection.client().isConnected()) {
+                || !connection.clientSession().isConnected()) {
             return;
         }
 
@@ -1088,7 +1088,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         System.out.printf(
                 "Forwarded deferred initial cross-protocol ChunkRadiusUpdated #%d to client %s after cache status: radius=%d.%n",
                 traceSequence,
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 deferred.getRadius()
         );
     }
@@ -1109,7 +1109,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 || (initialChunkBatchPublisherSavedChunkCount > 0
                         && savedChunks.size() < initialChunkBatchPublisherSavedChunkCount
                         + INITIAL_CROSS_PROTOCOL_CHUNK_BATCH_INCREMENT_CHUNKS)
-                || !connection.client().isConnected()) {
+                || !connection.clientSession().isConnected()) {
             return;
         }
 
@@ -1118,10 +1118,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         batch.setRadius(initialCrossProtocolChunkCachePublisherRadius());
         batch.getSavedChunks().addAll(savedChunks);
         initialChunkBatchPublisherSavedChunkCount = batch.getSavedChunks().size();
-        connection.client().sendPacket(batch);
+        connection.clientSession().sendPacket(batch);
         System.out.printf(
                 "Sent initial cross-protocol chunk batch publisher for client %s from backend %s after %d LevelChunk packets (%d cached): radius=%d savedChunks=%d cacheMode=%s.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 backendName,
                 forwardedLevelChunks,
                 initialSyntheticCachedLevelChunks.size(),
@@ -1156,7 +1156,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 System.out.printf(
                         "Forwarding full cross-protocol LevelChunk #%d to client %s without synthetic cache: chunk=(%d,%d) dimension=%d dataBytes=%d.%n",
                         traceSequence,
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         chunk.getChunkX(),
                         chunk.getChunkZ(),
                         chunk.getDimension(),
@@ -1165,7 +1165,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             }
         }
         injectVerifiedXuids(outbound);
-        connection.client().sendPacket(buffered || generatedOutbound ? outbound : ReferenceCountUtil.retain(outbound));
+        connection.clientSession().sendPacket(buffered || generatedOutbound ? outbound : ReferenceCountUtil.retain(outbound));
         if (MATERIALIZE_CACHED_CHUNKS_FOR_CROSS_PROTOCOL && translated instanceof LevelChunkPacket chunk) {
             requestMissingChunkBlobs(chunk);
         }
@@ -1178,7 +1178,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                     backendName,
                     originalName,
                     translated.getClass().getSimpleName(),
-                    connection.client().isConnected(),
+                    connection.clientSession().isConnected(),
                     backend.isConnected()
             );
         }
@@ -1239,7 +1239,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                     traceSequence,
                     original,
                     chunk.getSubChunkLimit(),
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     chunk.getChunkX(),
                     chunk.getChunkZ(),
                     chunk.getDimension()
@@ -1262,7 +1262,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 System.out.printf(
                         "Dropping tiny synthetic-cache LevelChunk #%d during initial client cache phase for client %s: chunk=(%d,%d) dimension=%d blobBytes=%d minBlobBytes=%d.%n",
                         traceSequence,
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         source.getChunkX(),
                         source.getChunkZ(),
                         source.getDimension(),
@@ -1280,7 +1280,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             System.out.printf(
                     "Reusing duplicate synthetic-cache blob for LevelChunk #%d during initial client cache phase for client %s: chunk=(%d,%d) dimension=%d blobId=%d blobBytes=%d.%n",
                     traceSequence,
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     source.getChunkX(),
                     source.getChunkZ(),
                     source.getDimension(),
@@ -1306,7 +1306,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             System.out.printf(
                     "Materialized cross-protocol client cache LevelChunk #%d for client %s: chunk=(%d,%d) dimension=%d blobId=%d blobBytes=%d publisherChunk=(%d,%d) publisherRadius=%d.%n",
                     traceSequence,
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     source.getChunkX(),
                     source.getChunkZ(),
                     source.getDimension(),
@@ -1600,7 +1600,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 );
                 continue;
             }
-            connection.client().sendPacket(ReferenceCountUtil.retain(translated));
+            connection.clientSession().sendPacket(ReferenceCountUtil.retain(translated));
         }
     }
 
@@ -1756,7 +1756,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
      * the packs still unlearned, which is exactly the state the proxy was in before it tried.
      */
     private void schedulePackFetchDeadline(BackendPackFetch fetch) {
-        connection.client().executor().schedule(() -> {
+        connection.clientSession().executor().schedule(() -> {
             if (!fetch.isFinished()) {
                 fetch.abandon("the backend stopped sending after " + PACK_FETCH_TIMEOUT_MILLIS + "ms");
             }
@@ -1791,7 +1791,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         // checkBackendPacks.
         // Forward merged info to client; client responses flow back through ClientRelayPacketHandler.
         // Proxy pack chunks are served locally there; backend pack chunks are forwarded to backend.
-        connection.client().sendPacket(merged.packet());
+        connection.clientSession().sendPacket(merged.packet());
     }
 
     private void handleMergedResourcePackStack(ResourcePackStackPacket backendStack) {
@@ -1800,7 +1800,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         // Silent for the same reason as handleMergedResourcePacksInfo above.
         // Send merged stack to client; the client's COMPLETED response will flow normally
         // through ClientRelayPacketHandler to the backend.
-        connection.client().sendPacket(merged);
+        connection.clientSession().sendPacket(merged);
     }
 
     private void sendSwitchWorldReadyPackets(StartGamePacket startGame, int sourceDimension) {
@@ -1994,7 +1994,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 || playStatus.getStatus() != PlayStatusPacket.Status.PLAYER_SPAWN
                 || connection.backendSwitchReset() != null
                 || !connection.hasForwardedLevelChunk()
-                || !connection.client().isConnected()
+                || !connection.clientSession().isConnected()
                 || initialBackendPlayerSpawnPrepared) {
             return;
         }
@@ -2004,7 +2004,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
 
         System.out.printf(
                 "Prepared initial cross-protocol PLAYER_SPAWN for client %s from backend %s before backend play status #%d after %d LevelChunk packets: runtimeEntityId=%d publisherRadius=%d savedChunks=%d.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 backendName,
                 traceSequence,
                 connection.forwardedLevelChunks(),
@@ -2021,7 +2021,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 || !connection.hasForwardedLevelChunk()
                 || !connection.hasInitialClientChunkCacheStatusSeen()
                 || connection.backendSwitchReset() != null
-                || !connection.client().isConnected()
+                || !connection.clientSession().isConnected()
                 || !connection.markInitialSyntheticPlayerSpawnSent()) {
             return;
         }
@@ -2029,7 +2029,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         InitialCrossProtocolSpawnPrelude prelude = sendInitialCrossProtocolSpawnPrelude(true);
         System.out.printf(
                 "Synthesized initial cross-protocol keepalive PLAYER_SPAWN for client %s from backend %s after %d LevelChunk packets (%s): runtimeEntityId=%d publisherRadius=%d savedChunks=%d.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 backendName,
                 forwardedLevelChunks,
                 reason,
@@ -2044,7 +2044,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         readyPublisher.setPosition(initialPlayerSpawnPublisherPosition());
         readyPublisher.setRadius(initialPlayerSpawnPublisherRadius());
         readyPublisher.getSavedChunks().addAll(initialForwardedLevelChunks);
-        connection.client().sendPacket(readyPublisher);
+        connection.clientSession().sendPacket(readyPublisher);
 
         long runtimeEntityId = connection.clientPlayerRuntimeEntityId();
         if (runtimeEntityId > 0) {
@@ -2052,17 +2052,17 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             respawnEvent.setRuntimeEntityId(runtimeEntityId);
             respawnEvent.setType(EntityEventType.RESPAWN);
             respawnEvent.setData(0);
-            connection.client().sendPacket(respawnEvent);
+            connection.clientSession().sendPacket(respawnEvent);
         }
 
         SetHealthPacket health = new SetHealthPacket();
         health.setHealth(20);
-        connection.client().sendPacket(health);
+        connection.clientSession().sendPacket(health);
 
         if (includePlayerSpawn) {
             PlayStatusPacket playerSpawn = new PlayStatusPacket();
             playerSpawn.setStatus(PlayStatusPacket.Status.PLAYER_SPAWN);
-            connection.client().sendPacket(playerSpawn);
+            connection.clientSession().sendPacket(playerSpawn);
             sendInitialCrossProtocolReappearedSound();
         }
 
@@ -2082,7 +2082,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         sound.setBabySound(false);
         sound.setRelativeVolumeDisabled(false);
         sound.setEntityUniqueId(-1L);
-        connection.client().sendPacket(sound);
+        connection.clientSession().sendPacket(sound);
     }
 
     private record InitialCrossProtocolSpawnPrelude(long runtimeEntityId, int publisherRadius, int savedChunks) {
@@ -2092,7 +2092,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (!backendNeedsLegacyJoinWorkarounds()
                 || connection.hasForwardedLevelChunk()
                 || connection.backendSwitchReset() != null
-                || !connection.client().isConnected()
+                || !connection.clientSession().isConnected()
                 || !connection.markInitialSyntheticServerReadySent()) {
             return;
         }
@@ -2109,14 +2109,14 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         ready.setState(RespawnPacket.State.SERVER_READY);
         ready.setPosition(readyPosition);
         ready.setRuntimeEntityId(0);
-        connection.client().sendPacket(ready);
+        connection.clientSession().sendPacket(ready);
         NetworkChunkPublisherUpdatePacket publisher = new NetworkChunkPublisherUpdatePacket();
         publisher.setPosition(initialPlayerSpawnPublisherPosition());
         publisher.setRadius(initialCrossProtocolChunkCachePublisherRadius());
-        connection.client().sendPacket(publisher);
+        connection.clientSession().sendPacket(publisher);
         System.out.printf(
                 "Synthesized initial cross-protocol SERVER_READY respawn for client %s from backend %s: position=%s publisherPosition=%s publisherRadius=%d.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 backendName,
                 ready.getPosition(),
                 publisher.getPosition(),
@@ -2381,7 +2381,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 tailData.length,
                 fullData.length,
                 Math.max(0, connection.elapsedMillis() - pending.enqueuedAtMillis()),
-                connection.client().isConnected()
+                connection.clientSession().isConnected()
         );
     }
 
@@ -2569,13 +2569,13 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             if (!connection.crossBackendPalette().isEnabled()) {
                 // With the cross-backend palette on, item definitions are owned by
                 // handleCrossBackendPalette: one shared registry would undo the per-backend mapping.
-                CodecDefinitionState.syncFromStartGame(backend, connection.client(), startGame);
+                CodecDefinitionState.syncFromStartGame(backend, connection.clientSession(), startGame);
             }
             connection.tracePacketsForMillis(PACKET_TRACE_MILLIS);
             if (PACKET_TRACE_MILLIS > 0) {
                 System.out.printf(
                         "Enabled detailed packet trace for %s for %dms after StartGame at +%dms.%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         PACKET_TRACE_MILLIS,
                         connection.elapsedMillis()
                 );
@@ -2635,10 +2635,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             }
         } else if (packet instanceof ItemComponentPacket itemComponent) {
             if (!connection.crossBackendPalette().isEnabled()) {
-                CodecDefinitionState.syncFromItemComponents(backend, connection.client(), itemComponent);
+                CodecDefinitionState.syncFromItemComponents(backend, connection.clientSession(), itemComponent);
             }
         } else if (packet instanceof CameraPresetsPacket cameraPresets) {
-            CodecDefinitionState.syncFromCameraPresets(backend, connection.client(), cameraPresets);
+            CodecDefinitionState.syncFromCameraPresets(backend, connection.clientSession(), cameraPresets);
         } else if (packet instanceof ChangeDimensionPacket changeDimension) {
             connection.setPlayerDimensionId(changeDimension.getDimension());
         } else if (packet instanceof SetCommandsEnabledPacket commandsEnabled) {
@@ -2749,7 +2749,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         for (NbtMap property : pending) {
             SyncEntityPropertyPacket packet = new SyncEntityPropertyPacket();
             packet.setData(property);
-            connection.client().sendPacket(packet);
+            connection.clientSession().sendPacket(packet);
         }
         if (!pending.isEmpty()
                 && connection.crossBackendPalette().store()
@@ -2766,7 +2766,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (mapping == null) {
             return;
         }
-        CodecDefinitionState.installItemMapping(backend, connection.client(), mapping);
+        CodecDefinitionState.installItemMapping(backend, connection.clientSession(), mapping);
         if (connection.isPacketTraceActive()) {
             System.out.printf(
                     "Installed item palette mapping for backend %s: %s.%n",
@@ -3432,7 +3432,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             System.out.printf(
                     "Backend %s kicked %s (%s); passing the kick through to the client.%n",
                     backendName,
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     reason
             );
             return false;
@@ -3440,7 +3440,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         System.out.printf(
                 "Backend %s kicked %s (%s); %s.%n",
                 backendName,
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 reason,
                 packet instanceof UnknownPacket ? "its disconnect did not decode" : "intercepted"
         );
@@ -3533,7 +3533,8 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
 
     @Override
     public void onDisconnect(CharSequence reason) {
-        if (connection.client().isConnected()) {
+        pendingJoinRegistry.removeIfPending(pendingJoin);
+        if (connection.clientSession().isConnected()) {
             System.err.printf(
                     "Backend %s disconnected player %s unexpectedly: %s.%n",
                     backendName,
@@ -3545,7 +3546,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             activation.onFailure(backend, new IllegalStateException(String.valueOf(reason)));
             return;
         }
-        if (backend == connection.backend() && connection.client().isConnected()) {
+        if (backend == connection.backend() && connection.clientSession().isConnected()) {
             if (connection.isFailingOver()) {
                 // The kick interception already started this; the socket closing behind it is the
                 // expected next step, not a second failure to react to.
@@ -3561,7 +3562,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             if (kickPassedThrough) {
                 // The client already has the backend's kick and is on its way out. Anything here
                 // would be undoing a decision the backend deliberately made.
-                connection.client().disconnect(reason);
+                connection.clientSession().disconnect(reason);
                 return;
             }
             if (failover != null && failover.begin(connection, backendName, reason, pendingProtocolFault)) {
@@ -3570,7 +3571,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 backend.setDisconnectClientOnClose(false);
                 return;
             }
-            connection.client().disconnect(reason);
+            connection.clientSession().disconnect(reason);
         }
     }
 

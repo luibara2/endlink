@@ -12,11 +12,13 @@ public final class ConnectedPlayerRegistry {
     public enum RegistrationResult {
         ACCEPTED,
         DUPLICATE_XUID,
+        DUPLICATE_NAME,
         FULL
     }
 
     private final int maxPlayers;
     private final Map<String, ProxyConnection> connectionsByXuid = new HashMap<>();
+    private final Map<String, ProxyConnection> connectionsByName = new HashMap<>();
 
     public ConnectedPlayerRegistry(int maxPlayers) {
         if (maxPlayers < 1) {
@@ -30,15 +32,20 @@ public final class ConnectedPlayerRegistry {
             throw new IllegalArgumentException("connection cannot be null");
         }
 
-        String key = key(connection.clientLogin().authData().xuid());
-        if (connectionsByXuid.containsKey(key)) {
+        String xuidKey = key(connection.clientLogin().authData().xuid());
+        if (connectionsByXuid.containsKey(xuidKey)) {
             return RegistrationResult.DUPLICATE_XUID;
+        }
+        String nameKey = key(connection.clientLogin().authData().displayName());
+        if (connectionsByName.containsKey(nameKey)) {
+            return RegistrationResult.DUPLICATE_NAME;
         }
         if (connectionsByXuid.size() >= maxPlayers) {
             return RegistrationResult.FULL;
         }
 
-        connectionsByXuid.put(key, connection);
+        connectionsByXuid.put(xuidKey, connection);
+        connectionsByName.put(nameKey, connection);
         return RegistrationResult.ACCEPTED;
     }
 
@@ -47,6 +54,7 @@ public final class ConnectedPlayerRegistry {
             return;
         }
         connectionsByXuid.remove(key(connection.clientLogin().authData().xuid()), connection);
+        connectionsByName.remove(key(connection.clientLogin().authData().displayName()), connection);
     }
 
     public synchronized int size() {
@@ -62,29 +70,19 @@ public final class ConnectedPlayerRegistry {
         return List.copyOf(connectionsByXuid.values());
     }
 
-    /**
-     * Finds a connected player by gamertag, case-insensitively. Gamertags are unique on Xbox Live
-     * and come from the Mojang-signed chain, so this cannot be pointed at someone else by choosing a
-     * clever name.
-     */
+    /** Finds a connected player by its globally unique, case-insensitive backend-facing name. */
     public synchronized Optional<ProxyConnection> findByName(String name) {
         if (name == null || name.isBlank()) {
             return Optional.empty();
         }
-        String wanted = name.trim();
-        for (ProxyConnection connection : connectionsByXuid.values()) {
-            if (wanted.equalsIgnoreCase(connection.clientLogin().authData().displayName())) {
-                return Optional.of(connection);
-            }
-        }
-        return Optional.empty();
+        return Optional.ofNullable(connectionsByName.get(key(name.trim())));
     }
 
     /**
-     * Returns the real XUID (from the client's Mojang-signed chain) for a
-     * currently-connected player matched by display name, or an empty string
-     * if no such player is online. Used by the backend relay to inject real
-     * XUIDs into outgoing PlayerListPacket entries — BDS in offline mode
+     * Returns the stable backend XUID for a currently-connected player matched by display name, or
+     * an empty string if no such player is online. For a Bedrock player this is the real XUID from
+     * the Mojang-signed chain; a direct frontend supplies a namespaced synthetic XUID. Used by the
+     * backend relay to inject XUIDs into outgoing PlayerListPacket entries — BDS in offline mode
      * (1.26.10+) leaves those blank because it does not trust self-signed
      * xid claims, breaking the client-side friends tab.
      */
@@ -92,12 +90,8 @@ public final class ConnectedPlayerRegistry {
         if (name == null || name.isEmpty()) {
             return "";
         }
-        for (ProxyConnection connection : connectionsByXuid.values()) {
-            if (name.equalsIgnoreCase(connection.clientLogin().authData().displayName())) {
-                return connection.clientLogin().authData().xuid();
-            }
-        }
-        return "";
+        ProxyConnection connection = connectionsByName.get(key(name));
+        return connection == null ? "" : connection.clientLogin().authData().xuid();
     }
 
     private static String key(String xuid) {

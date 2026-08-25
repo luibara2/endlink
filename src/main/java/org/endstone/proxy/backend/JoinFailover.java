@@ -32,7 +32,7 @@ final class JoinFailover {
             // to BackendFailover, and the caller's own handling is correct.
             return false;
         }
-        if (!connection.client().isConnected()) {
+        if (!connection.clientSession().isConnected()) {
             connection.endJoinSequence();
             return true;
         }
@@ -50,7 +50,7 @@ final class JoinFailover {
                     failedBackendName,
                     reason
             );
-            connection.client().disconnect("All servers are offline. Please try again shortly.");
+            connection.clientSession().disconnect("All servers are offline. Please try again shortly.");
             return true;
         }
 

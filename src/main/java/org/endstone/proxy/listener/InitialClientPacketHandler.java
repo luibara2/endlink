@@ -191,6 +191,12 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
                 clientEncryptionKey = null;
                 return PacketSignal.HANDLED;
             }
+            if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_NAME) {
+                session.disconnect("This player name is already connected to the proxy");
+                connection = null;
+                clientEncryptionKey = null;
+                return PacketSignal.HANDLED;
+            }
             if (registration == ConnectedPlayerRegistry.RegistrationResult.FULL) {
                 session.disconnect("Proxy is full");
                 connection = null;

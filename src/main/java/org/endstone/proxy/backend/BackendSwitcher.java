@@ -76,7 +76,7 @@ public final class BackendSwitcher {
         boolean switched = false;
         int attempts = 0;
         try {
-            while (connection.client().isConnected()) {
+            while (connection.clientSession().isConnected()) {
                 attempts++;
                 if (BackendSwitchAttempt.run(backendConnector, connection, backend, switchConfig.timeoutMillis())) {
                     switched = true;
@@ -90,12 +90,12 @@ public final class BackendSwitcher {
                     return;
                 }
             }
-            if (!connection.client().isConnected()) {
+            if (!connection.clientSession().isConnected()) {
                 return;
             }
             System.out.printf(
                     "Giving up on switching %s to backend %s after %d attempt(s) over %dms.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     backend.name(),
                     attempts,
                     (System.nanoTime() - startedAtNanos) / 1_000_000L
@@ -128,7 +128,7 @@ public final class BackendSwitcher {
     }
 
     public static void sendMessage(ProxyConnection connection, String message) {
-        if (connection.client() == null || !connection.client().isConnected()) {
+        if (connection.clientSession() == null || !connection.clientSession().isConnected()) {
             return;
         }
         TextPacket packet = new TextPacket();
@@ -137,6 +137,6 @@ public final class BackendSwitcher {
         packet.setSourceName("");
         packet.setMessage(message);
         packet.setXuid("");
-        connection.client().sendPacket(packet);
+        connection.clientSession().sendPacket(packet);
     }
 }

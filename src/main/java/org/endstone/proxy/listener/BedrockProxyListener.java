@@ -78,6 +78,7 @@ public final class BedrockProxyListener {
     private BackendPackCache backendPackCache = BackendPackCache.disabled();
     private final java.util.List<Channel> trustedChannels = new java.util.ArrayList<>();
     private final PluginManager pluginManager;
+    private DirectFrontendService frontendService;
 
     public BedrockProxyListener(ProxyConfig config) {
         this(config, ProtocolRegistry.createDefault());
@@ -214,6 +215,16 @@ public final class BedrockProxyListener {
         );
         console = new ProxyConsole(networkCommands, this::stop);
         backendConnector.setNetworkCommands(networkCommands);
+        frontendService = new DirectFrontendService(
+                protocolRegistry,
+                backendConnector::connect,
+                offlineLoginForge,
+                connectedPlayers,
+                this::onPlayerRosterChanged,
+                resourcePackRegistry,
+                backendPaletteStore,
+                backendPackCache
+        );
         SecurityConfig security = config.security();
         ChannelFuture future = bindListener(
                 listen,
@@ -331,7 +342,7 @@ public final class BedrockProxyListener {
         // Everything is bound, so an addon that needs to connect into the proxy can now do so. This is
         // deliberately the last thing start() does.
         if (pluginManager != null) {
-            pluginManager.proxyReady();
+            pluginManager.proxyReady(() -> frontendService);
         }
     }
 
@@ -505,6 +516,9 @@ public final class BedrockProxyListener {
         try {
             if (console != null) {
                 console.stop();
+            }
+            if (frontendService != null) {
+                frontendService.close();
             }
             if (pluginManager != null) {
                 pluginManager.disableAll();

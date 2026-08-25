@@ -41,7 +41,7 @@ public final class BackendSwitchAttempt {
                 // A client that quits mid-attempt closes the pending backend out from under the
                 // switch, which then never reports an outcome. Poll for it rather than holding this
                 // thread and a half-open backend session for the full timeout.
-                if (!connection.client().isConnected()) {
+                if (!connection.clientSession().isConnected()) {
                     return abandon(connection, target, "the player disconnected");
                 }
                 if (System.nanoTime() >= deadline) {

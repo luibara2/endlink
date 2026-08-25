@@ -1,0 +1,420 @@
+package org.endstone.proxy.listener;
+
+import io.netty.channel.DefaultEventLoopGroup;
+import io.netty.util.ReferenceCountUtil;
+import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
+import org.endstone.proxy.auth.OfflineLoginForge;
+import org.endstone.proxy.frontend.AuthenticatedFrontendIdentity;
+import org.endstone.proxy.frontend.FrontendAcceptor;
+import org.endstone.proxy.frontend.FrontendConnection;
+import org.endstone.proxy.frontend.FrontendDescriptor;
+import org.endstone.proxy.frontend.FrontendOpenRequest;
+import org.endstone.proxy.frontend.FrontendOpenResult;
+import org.endstone.proxy.frontend.FrontendTransport;
+import org.endstone.proxy.palette.BackendPaletteStore;
+import org.endstone.proxy.protocol.CanonicalProtocol;
+import org.endstone.proxy.protocol.ProtocolRegistry;
+import org.endstone.proxy.resource.BackendPackCache;
+import org.endstone.proxy.resource.ProxyResourcePackRegistry;
+import org.endstone.proxy.session.ConnectedPlayerRegistry;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+
+import java.net.InetSocketAddress;
+import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+final class DirectFrontendServiceTest {
+    private final DefaultEventLoopGroup eventLoops = new DefaultEventLoopGroup(1);
+    private DirectFrontendService service;
+
+    @AfterEach
+    void stopRuntime() {
+        if (service != null) {
+            service.close();
+        }
+        eventLoops.shutdownGracefully().syncUninterruptibly();
+    }
+
+    @Test
+    void authenticatedConnectionUsesPrefixedStableBackendIdentityAndCleansUp() throws Exception {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(2);
+        AtomicInteger rosterChanges = new AtomicInteger();
+        service = service(players, rosterChanges);
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+
+        FrontendOpenResult.Accepted accepted = assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), transport)
+        );
+        DirectFrontendSession session = assertInstanceOf(DirectFrontendSession.class, accepted.connection());
+
+        assertEquals("*Player", session.proxyConnection().clientLogin().authData().displayName());
+        assertEquals(ACCOUNT_ID, session.proxyConnection().clientLogin().authData().identity());
+        assertEquals("play.example:25565", session.proxyConnection().clientLogin().skinData().get("ServerAddress"));
+        assertEquals(1, players.size());
+        assertEquals(1, rosterChanges.get());
+
+        accepted.connection().close("test leave");
+
+        assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
+        assertEquals(0, players.size());
+        assertEquals(2, rosterChanges.get());
+    }
+
+    @Test
+    void duplicateAuthenticatedAccountIsRejectedWithoutTouchingItsTransport() {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(2);
+        service = service(players, new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport firstTransport = new RecordingTransport();
+        RecordingTransport duplicateTransport = new RecordingTransport();
+        assertInstanceOf(FrontendOpenResult.Accepted.class, acceptor.open(request(ACCOUNT_ID), firstTransport));
+
+        FrontendOpenResult.Rejected rejected = assertInstanceOf(
+                FrontendOpenResult.Rejected.class,
+                acceptor.open(request(ACCOUNT_ID), duplicateTransport)
+        );
+
+        assertEquals(FrontendOpenResult.RejectionCode.DUPLICATE_IDENTITY, rejected.code());
+        assertEquals(1, players.size());
+        assertEquals(1, duplicateTransport.disconnected.getCount());
+    }
+
+    @Test
+    void duplicateVisibleNameIsRejectedAcrossFrontendNamespaces() {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(2);
+        service = service(players, new AtomicInteger());
+        FrontendAcceptor java = service.register(descriptor("java"));
+        FrontendAcceptor another = service.register(descriptor("another"));
+        assertInstanceOf(FrontendOpenResult.Accepted.class, java.open(request(ACCOUNT_ID), new RecordingTransport()));
+
+        FrontendOpenResult.Rejected rejected = assertInstanceOf(
+                FrontendOpenResult.Rejected.class,
+                another.open(
+                        request(UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")),
+                        new RecordingTransport()
+                )
+        );
+
+        assertEquals(FrontendOpenResult.RejectionCode.DUPLICATE_IDENTITY, rejected.code());
+        assertEquals(1, players.size());
+    }
+
+    @Test
+    void proxyCapacityIsEnforcedAcrossDirectConnections() {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(1);
+        service = service(players, new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), new RecordingTransport())
+        );
+
+        FrontendOpenResult.Rejected rejected = assertInstanceOf(
+                FrontendOpenResult.Rejected.class,
+                acceptor.open(
+                        request(UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"), "Another"),
+                        new RecordingTransport()
+                )
+        );
+
+        assertEquals(FrontendOpenResult.RejectionCode.PROXY_FULL, rejected.code());
+    }
+
+    @Test
+    void serviceShutdownDisconnectsAndUnregistersActiveConnections() throws Exception {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(1);
+        service = service(players, new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+        assertInstanceOf(FrontendOpenResult.Accepted.class, acceptor.open(request(ACCOUNT_ID), transport));
+
+        service.close();
+
+        assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
+        assertEquals(0, players.size());
+        FrontendOpenResult.Rejected rejected = assertInstanceOf(
+                FrontendOpenResult.Rejected.class,
+                acceptor.open(
+                        request(UUID.fromString("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")),
+                        new RecordingTransport()
+                )
+        );
+        assertEquals(FrontendOpenResult.RejectionCode.FRONTEND_CLOSED, rejected.code());
+    }
+
+    @Test
+    void serviceShutdownWaitsForSessionCallbacksToQuiesce() throws Exception {
+        service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+        DirectFrontendSession session = assertInstanceOf(
+                DirectFrontendSession.class,
+                assertInstanceOf(
+                        FrontendOpenResult.Accepted.class,
+                        acceptor.open(request(ACCOUNT_ID), transport)
+                ).connection()
+        );
+        CountDownLatch executorBlocked = new CountDownLatch(1);
+        CountDownLatch unblockExecutor = new CountDownLatch(1);
+        session.executor().execute(() -> {
+            executorBlocked.countDown();
+            try {
+                unblockExecutor.await();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        assertTrue(executorBlocked.await(2, TimeUnit.SECONDS));
+        CountDownLatch closeReturned = new CountDownLatch(1);
+        Thread closer = new Thread(() -> {
+            service.close();
+            closeReturned.countDown();
+        });
+        closer.start();
+
+        assertFalse(closeReturned.await(150, TimeUnit.MILLISECONDS));
+        unblockExecutor.countDown();
+
+        assertTrue(closeReturned.await(2, TimeUnit.SECONDS));
+        assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
+        closer.join();
+    }
+
+    @Test
+    void transportCanCloseItsAcceptorReentrantlyWithoutWaitingOnItself() throws Exception {
+        service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
+        AtomicReference<FrontendAcceptor> acceptorReference = new AtomicReference<>();
+        CountDownLatch callbackReturned = new CountDownLatch(1);
+        FrontendTransport transport = new FrontendTransport() {
+            @Override
+            public void sendToFrontend(BedrockPacket packet) {
+                ReferenceCountUtil.safeRelease(packet);
+            }
+
+            @Override
+            public void disconnectFrontend(CharSequence reason) {
+                acceptorReference.get().close();
+                callbackReturned.countDown();
+            }
+        };
+        FrontendAcceptor acceptor = service.register(descriptor());
+        acceptorReference.set(acceptor);
+        FrontendConnection connection = assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), transport)
+        ).connection();
+
+        connection.close("test complete");
+
+        assertTrue(callbackReturned.await(2, TimeUnit.SECONDS));
+        // A later non-callback close is the synchronization barrier for the asynchronous first call.
+        acceptor.close();
+    }
+
+    @Test
+    void acceptorShutdownWaitsForABlockedTransportCallback() throws Exception {
+        service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
+        CountDownLatch callbackEntered = new CountDownLatch(1);
+        CountDownLatch releaseCallback = new CountDownLatch(1);
+        FrontendTransport transport = new FrontendTransport() {
+            @Override
+            public void sendToFrontend(BedrockPacket packet) {
+                ReferenceCountUtil.safeRelease(packet);
+            }
+
+            @Override
+            public void disconnectFrontend(CharSequence reason) {
+                callbackEntered.countDown();
+                try {
+                    releaseCallback.await();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        };
+        FrontendAcceptor acceptor = service.register(descriptor());
+        FrontendConnection connection = assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), transport)
+        ).connection();
+        connection.close("test complete");
+        assertTrue(callbackEntered.await(2, TimeUnit.SECONDS));
+        CountDownLatch closeReturned = new CountDownLatch(1);
+        Thread closer = new Thread(() -> {
+            acceptor.close();
+            closeReturned.countDown();
+        });
+        closer.start();
+
+        assertFalse(closeReturned.await(150, TimeUnit.MILLISECONDS));
+        releaseCallback.countDown();
+        assertTrue(closeReturned.await(2, TimeUnit.SECONDS));
+        closer.join();
+    }
+
+    @Test
+    void blockedFrontendTransportDoesNotBlockProxyEventLoops() throws Exception {
+        service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        CountDownLatch transportEntered = new CountDownLatch(1);
+        CountDownLatch releaseTransport = new CountDownLatch(1);
+        FrontendTransport blockingTransport = new FrontendTransport() {
+            @Override
+            public void sendToFrontend(BedrockPacket packet) {
+                transportEntered.countDown();
+                try {
+                    releaseTransport.await();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } finally {
+                    ReferenceCountUtil.safeRelease(packet);
+                }
+            }
+
+            @Override
+            public void disconnectFrontend(CharSequence reason) {
+            }
+        };
+        DirectFrontendSession session = assertInstanceOf(
+                DirectFrontendSession.class,
+                assertInstanceOf(
+                        FrontendOpenResult.Accepted.class,
+                        acceptor.open(request(ACCOUNT_ID), blockingTransport)
+                ).connection()
+        );
+        session.sendPacket(new org.cloudburstmc.protocol.bedrock.packet.ClientCacheMissResponsePacket());
+        assertTrue(transportEntered.await(2, TimeUnit.SECONDS));
+        CountDownLatch proxyProgressed = new CountDownLatch(1);
+
+        eventLoops.next().execute(proxyProgressed::countDown);
+
+        assertTrue(proxyProgressed.await(2, TimeUnit.SECONDS));
+        releaseTransport.countDown();
+    }
+
+    @Test
+    void throwingRosterCallbackCannotTurnAnAcceptedSessionIntoAZombie() throws Exception {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(1);
+        service = service(players, () -> {
+            throw new IllegalStateException("broken roster callback");
+        });
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+
+        FrontendOpenResult.Accepted accepted = assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), transport)
+        );
+        assertEquals(1, players.size());
+
+        accepted.connection().close("test complete");
+        assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
+        assertEquals(0, players.size());
+    }
+
+    @Test
+    void overlongCombinedBackendNameIsRejectedWithoutTouchingTransport() {
+        service = service(new ConnectedPlayerRegistry(1), new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+        RecordingTransport transport = new RecordingTransport();
+        FrontendOpenRequest request = new FrontendOpenRequest(
+                new AuthenticatedFrontendIdentity(ACCOUNT_ID, "x".repeat(64)),
+                InetSocketAddress.createUnresolved("client.example", 25565),
+                "play.example:25565",
+                "en_US"
+        );
+
+        FrontendOpenResult.Rejected rejected = assertInstanceOf(
+                FrontendOpenResult.Rejected.class,
+                acceptor.open(request, transport)
+        );
+
+        assertEquals(FrontendOpenResult.RejectionCode.INVALID_IDENTITY, rejected.code());
+        assertEquals(1, transport.disconnected.getCount());
+    }
+
+    @Test
+    void descriptorMustUseAProtocolPresentInTheProxyRegistry() {
+        service = new DirectFrontendService(
+                ProtocolRegistry.builder().codec(CanonicalProtocol.V1_21_130).build(),
+                ignored -> {
+                },
+                new OfflineLoginForge(),
+                new ConnectedPlayerRegistry(1),
+                () -> {
+                },
+                ProxyResourcePackRegistry.empty(),
+                BackendPaletteStore.disabled(),
+                BackendPackCache.disabled()
+        );
+
+        assertThrows(IllegalArgumentException.class, () -> service.register(descriptor()));
+    }
+
+    private DirectFrontendService service(ConnectedPlayerRegistry players, AtomicInteger rosterChanges) {
+        return service(players, rosterChanges::incrementAndGet);
+    }
+
+    private DirectFrontendService service(ConnectedPlayerRegistry players, Runnable rosterChanged) {
+        return new DirectFrontendService(
+                ProtocolRegistry.createDefault(),
+                ignored -> {
+                },
+                new OfflineLoginForge(),
+                players,
+                rosterChanged,
+                ProxyResourcePackRegistry.empty(),
+                BackendPaletteStore.disabled(),
+                BackendPackCache.disabled()
+        );
+    }
+
+    private static FrontendDescriptor descriptor() {
+        return descriptor("java");
+    }
+
+    private static FrontendDescriptor descriptor(String id) {
+        return new FrontendDescriptor(id, CanonicalProtocol.V1_26_40, "*");
+    }
+
+    private static FrontendOpenRequest request(UUID accountId) {
+        return request(accountId, "Player");
+    }
+
+    private static FrontendOpenRequest request(UUID accountId, String accountName) {
+        return new FrontendOpenRequest(
+                new AuthenticatedFrontendIdentity(accountId, accountName),
+                InetSocketAddress.createUnresolved("client.example", 25565),
+                "play.example:25565",
+                "en_US"
+        );
+    }
+
+    private static final UUID ACCOUNT_ID = UUID.fromString("12345678-1234-5678-9abc-def012345678");
+
+    private static final class RecordingTransport implements FrontendTransport {
+        private final CountDownLatch disconnected = new CountDownLatch(1);
+
+        @Override
+        public void sendToFrontend(BedrockPacket packet) {
+            ReferenceCountUtil.safeRelease(packet);
+        }
+
+        @Override
+        public void disconnectFrontend(CharSequence reason) {
+            disconnected.countDown();
+        }
+    }
+}

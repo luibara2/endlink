@@ -91,6 +91,10 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
 
     @Override
     public PacketSignal handle(NetworkSettingsPacket packet) {
+        if (!connection.isTrackedBackend(backend)) {
+            connection.abandonBackend(backend, "Client disconnected before backend login");
+            return PacketSignal.HANDLED;
+        }
         if (packet.getCompressionThreshold() > 0) {
             backend.setCompression(packet.getCompressionAlgorithm());
         } else {
@@ -149,12 +153,25 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             );
             warnedPreHandshakeDisconnect = true;
             backend.setDisconnectClientOnClose(false);
+            pendingJoinRegistry.removeIfPending(pendingJoin);
+            pendingJoin = null;
+            connection.detachBackend(backend);
+            // The failure callback may immediately start the next candidate. Stop this handler
+            // before that callback and keep the old session alive just long enough that its close
+            // cannot race the next candidate's lifecycle bookkeeping.
+            backend.discardInboundPackets();
             IllegalStateException failure = new IllegalStateException(
                     "Backend " + backendName + " rejected the login: " + packet.getStatus());
-            if (joinFailover == null || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage())) {
-                activation.onFailure(backend, failure);
+            try {
+                if (joinFailover == null
+                        || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage())) {
+                    activation.onFailure(backend, failure);
+                }
+            } finally {
+                if (backend.isConnected()) {
+                    backend.disconnect("Login rejected");
+                }
             }
-            backend.disconnect("Login rejected");
         }
         return PacketSignal.HANDLED;
     }
@@ -183,6 +200,10 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
 
     @Override
     public PacketSignal handle(ServerToClientHandshakePacket packet) {
+        if (!connection.isTrackedBackend(backend)) {
+            connection.abandonBackend(backend, "Client disconnected before backend handshake");
+            return PacketSignal.HANDLED;
+        }
         try {
             JsonWebSignature signature = new JsonWebSignature();
             signature.setCompactSerialization(packet.getJwt());
@@ -217,7 +238,11 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     backendSwitcher
             ));
             activation.onReady(backend);
-            connection.client().setPacketHandler(new ClientRelayPacketHandler(
+            if (!connection.isTrackedBackend(backend)) {
+                connection.abandonBackend(backend, "Client disconnected during backend handshake");
+                return PacketSignal.HANDLED;
+            }
+            connection.clientSession().setPacketHandler(new ClientRelayPacketHandler(
                     connection,
                     new ProxyCommandInterceptor(
                             commandRegistry,
@@ -232,6 +257,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             );
             return PacketSignal.HANDLED;
         } catch (Exception exception) {
+            connection.abandonBackend(backend, "Backend encryption handshake failed");
             activation.onFailure(backend, exception);
             throw new IllegalStateException("Unable to complete backend encryption handshake", exception);
         }
@@ -239,6 +265,8 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
 
     @Override
     public void onDisconnect(CharSequence reason) {
+        pendingJoinRegistry.removeIfPending(pendingJoin);
+        connection.abandonBackend(backend, reason);
         System.out.printf(
                 "Backend %s closed before completing the encryption handshake: %s.%n",
                 backendName,

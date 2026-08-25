@@ -1,19 +1,37 @@
 package org.endstone.proxy.backend;
 
+import io.netty.channel.embedded.EmbeddedChannel;
 import io.netty.util.concurrent.EventExecutor;
 import io.netty.util.concurrent.ImmediateEventExecutor;
+import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
+import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
+import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
+import org.endstone.proxy.auth.AuthData;
+import org.endstone.proxy.auth.ClientLogin;
+import org.endstone.proxy.crypto.BedrockCrypto;
 import org.endstone.proxy.session.ProxyClientSession;
 import org.endstone.proxy.session.ProxySessionProfile;
+import org.endstone.proxy.verification.PendingJoinRegistry;
+import org.jose4j.json.internal.json_simple.JSONObject;
 import org.junit.jupiter.api.Test;
 
+import java.lang.reflect.Field;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
+import java.security.KeyPair;
+import java.time.Clock;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class ProxyClientSessionTest {
     @Test
@@ -25,14 +43,133 @@ final class ProxyClientSessionTest {
         client.setProxyConnection(connection);
         connection.setSessionProfile(profile);
 
-        assertSame(client, connection.client());
+        assertSame(client, connection.clientSession());
         assertSame(connection, client.proxyConnection());
         assertSame(profile, client.sessionProfile());
+    }
+
+    @Test
+    void closeDuringBackendHandshakePreventsLateAttachment() {
+        TestClientSession client = new TestClientSession();
+        ProxyConnection connection = new ProxyConnection(client, null, null, null, null, null);
+        EmbeddedChannel channel = new EmbeddedChannel();
+        BedrockPeer peer = new BedrockPeer(channel, BackendSession::new);
+        BackendSession backend = new BackendSession(peer, 0);
+
+        assertTrue(connection.tryTrackConnectingBackend(backend));
+        client.disconnect("client left");
+        connection.closeBackend("client left");
+
+        assertFalse(connection.trySetBackend("default", backend));
+        assertNull(connection.backend());
+        assertNull(connection.connectingBackend());
+        assertFalse(channel.isActive());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void backendCreatedAfterClientCloseIsRejectedFromTracking() {
+        TestClientSession client = new TestClientSession();
+        ProxyConnection connection = new ProxyConnection(client, null, null, null, null, null);
+        EmbeddedChannel channel = new EmbeddedChannel();
+        BedrockPeer peer = new BedrockPeer(channel, BackendSession::new);
+        BackendSession backend = new BackendSession(peer, 0);
+        client.disconnect("client left before dial completed");
+
+        assertFalse(connection.tryTrackConnectingBackend(backend));
+        connection.abandonBackend(backend, "client left before dial completed");
+
+        assertNull(connection.connectingBackend());
+        assertFalse(channel.isActive());
+        channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void rejectedLoginDetachesBeforeStartingTheNextCandidate() throws Exception {
+        TestClientSession client = new TestClientSession();
+        KeyPair keyPair = BedrockCrypto.createKeyPair();
+        ClientLogin login = new ClientLogin(
+                new AuthData("*Player", UUID.randomUUID(), "12345"),
+                new JSONObject(),
+                keyPair.getPublic()
+        );
+        ProxyConnection connection = new ProxyConnection(
+                client,
+                null,
+                login,
+                keyPair,
+                new LoginPacket(),
+                null
+        );
+        EmbeddedChannel failedChannel = new EmbeddedChannel();
+        EmbeddedChannel healthyChannel = new EmbeddedChannel();
+        BackendSession failed = backend(failedChannel);
+        BackendSession healthy = backend(healthyChannel);
+        PendingJoinRegistry pendingJoins = new PendingJoinRegistry(Clock.systemUTC(), 60_000);
+        AtomicBoolean failureCalled = new AtomicBoolean();
+        BackendActivation activation = new BackendActivation() {
+            @Override
+            public void onReady(BackendSession backend) {
+            }
+
+            @Override
+            public void onStartGame(BackendSession backend) {
+            }
+
+            @Override
+            public void onFailure(BackendSession backend, Exception exception) {
+                assertNull(connection.connectingBackend());
+                assertEquals(0, pendingJoins.size());
+                assertTrue(connection.tryTrackConnectingBackend(healthy));
+                failureCalled.set(true);
+            }
+        };
+        BackendInitialPacketHandler handler = new BackendInitialPacketHandler(
+                connection,
+                failed,
+                "rejected",
+                pendingJoins,
+                true,
+                null,
+                null,
+                null,
+                null,
+                activation,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null
+        );
+        assertTrue(connection.tryTrackConnectingBackend(failed));
+        var pendingJoin = pendingJoins.register(login.authData(), "rejected", client.getSocketAddress());
+        Field pendingJoinField = BackendInitialPacketHandler.class.getDeclaredField("pendingJoin");
+        pendingJoinField.setAccessible(true);
+        pendingJoinField.set(handler, pendingJoin);
+        assertEquals(1, pendingJoins.size());
+        PlayStatusPacket rejected = new PlayStatusPacket();
+        rejected.setStatus(PlayStatusPacket.Status.LOGIN_FAILED_SERVER_OLD);
+
+        handler.handle(rejected);
+
+        assertTrue(failureCalled.get());
+        assertSame(healthy, connection.connectingBackend());
+        assertFalse(failedChannel.isActive());
+        connection.abandonBackend(healthy, "test complete");
+        failedChannel.finishAndReleaseAll();
+        healthyChannel.finishAndReleaseAll();
+    }
+
+    private static BackendSession backend(EmbeddedChannel channel) {
+        BedrockPeer peer = new BedrockPeer(channel, BackendSession::new);
+        return new BackendSession(peer, 0);
     }
 
     private static final class TestClientSession implements ProxyClientSession {
         private ProxySessionProfile profile;
         private ProxyConnection connection;
+        private final AtomicBoolean connected = new AtomicBoolean(true);
 
         @Override
         public SocketAddress getSocketAddress() {
@@ -56,7 +193,7 @@ final class ProxyClientSessionTest {
 
         @Override
         public boolean isConnected() {
-            return true;
+            return connected.get();
         }
 
         @Override
@@ -69,6 +206,7 @@ final class ProxyClientSessionTest {
 
         @Override
         public void disconnect(CharSequence reason) {
+            connected.set(false);
         }
 
         @Override

@@ -49,6 +49,25 @@ final class ConnectedPlayerRegistryTest {
     }
 
     @Test
+    void rejectsDuplicateNameCaseInsensitivelyUntilOriginalConnectionUnregisters() {
+        ConnectedPlayerRegistry registry = new ConnectedPlayerRegistry(2);
+        ProxyConnection first = connection("*Steve", "111");
+
+        assertEquals(ConnectedPlayerRegistry.RegistrationResult.ACCEPTED, registry.register(first));
+        assertEquals(
+                ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_NAME,
+                registry.register(connection("*sTeVe", "222"))
+        );
+
+        registry.unregister(first);
+
+        assertEquals(
+                ConnectedPlayerRegistry.RegistrationResult.ACCEPTED,
+                registry.register(connection("*sTeVe", "222"))
+        );
+    }
+
+    @Test
     void rejectsNewPlayersWhenFull() {
         ConnectedPlayerRegistry registry = new ConnectedPlayerRegistry(1);
 

@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class PendingJoinRegistryTest {
     @Test
@@ -72,6 +73,25 @@ final class PendingJoinRegistryTest {
 
         assertEquals("203.0.113.42", pendingJoin.clientIp());
         assertEquals(42123, pendingJoin.clientPort());
+    }
+
+    @Test
+    void refusesToOverwriteAnUnconsumedJoinWithTheSameVisibleName() {
+        UUID firstIdentity = UUID.randomUUID();
+        PendingJoinRegistry registry = new PendingJoinRegistry(fixedClock(), 15_000);
+        registry.register(new AuthData("*Player", firstIdentity, "111"), "first");
+
+        assertThrows(
+                IllegalStateException.class,
+                () -> registry.register(new AuthData("*player", UUID.randomUUID(), "222"), "second")
+        );
+
+        PendingJoinRegistry.ConsumedJoin consumed = registry.consumeJoin(
+                new VerificationRequest("", "", "*PLAYER", "127.0.0.1", 1_000, "n")
+        );
+        assertEquals(PendingJoinRegistry.ConsumeResult.ACCEPTED, consumed.result());
+        assertEquals("111", consumed.pendingJoin().xuid());
+        assertEquals("first", consumed.pendingJoin().backendName());
     }
 
     private static Clock fixedClock() {

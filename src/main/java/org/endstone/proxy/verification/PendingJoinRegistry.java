@@ -50,7 +50,12 @@ public final class PendingJoinRegistry {
         // OIDC `xid` and may not surface `identity` as player.unique_id either; the player
         // name (xname) is the one identifier that reliably propagates. The HMAC-signed
         // verification request is what enforces trust — name is just the lookup key.
-        pendingJoins.put(key(authData.displayName()), pendingJoin);
+        PendingJoin collision = pendingJoins.putIfAbsent(key(authData.displayName()), pendingJoin);
+        if (collision != null) {
+            throw new IllegalStateException(
+                    "a backend verification join is already pending for " + authData.displayName()
+            );
+        }
         return pendingJoin;
     }
 

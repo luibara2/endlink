@@ -63,12 +63,12 @@ public final class ProxyPlayerEnum {
             UpdateSoftEnumPacket packet = new UpdateSoftEnumPacket();
             packet.setType(SoftEnumUpdateType.REPLACE);
             packet.setSoftEnum(updated);
-            connection.client().sendPacket(packet);
+            connection.clientSession().sendPacket(packet);
         }
     }
 
     private boolean mayReceive(ProxyConnection connection) {
-        if (!connection.client().isConnected() || !connection.hasClientJoinedWorld()) {
+        if (!connection.clientSession().isConnected() || !connection.hasClientJoinedWorld()) {
             return false;
         }
         return permissions.allows(

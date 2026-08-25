@@ -120,7 +120,7 @@ public final class BackendSwitchReset {
         // seamless proxy handoff does not, so explicitly clear the source backend's mask before
         // entering the dimension transition. This also releases transient form/input locks that
         // would otherwise leave chat working while movement and camera input stay frozen.
-        connection.client().sendPacket(reset.inputState.clearSource(firstPosition));
+        connection.clientSession().sendPacket(reset.inputState.clearSource(firstPosition));
         reset.injectPosition(connection, firstPosition);
         reset.injectDimensionChange(connection, firstDimension, firstPosition, true);
         reset.scheduleAckFallback(connection);
@@ -243,7 +243,7 @@ public final class BackendSwitchReset {
         StopSoundPacket stopSound = new StopSoundPacket();
         stopSound.setSoundName("portal.travel");
         stopSound.setStoppingAllSound(true);
-        connection.client().sendPacket(stopSound);
+        connection.clientSession().sendPacket(stopSound);
 
         injectPosition(connection, targetPosition);
 
@@ -253,7 +253,7 @@ public final class BackendSwitchReset {
         // Restore what the target backend requested (normally zero). Sending the zero packet is
         // intentional even when neither backend advertised a mask: it forces the client to discard
         // stale locks left by a form or by the source backend, just as a real reconnect would.
-        connection.client().sendPacket(inputState.restoreTarget(targetPosition));
+        connection.clientSession().sendPacket(inputState.restoreTarget(targetPosition));
 
         RequestChunkRadiusPacket chunkRadius = new RequestChunkRadiusPacket();
         chunkRadius.setRadius(connection.lastRequestedChunkRadius());
@@ -308,7 +308,7 @@ public final class BackendSwitchReset {
     }
 
     private void scheduleInitFallback(ProxyConnection connection) {
-        connection.client().executor().schedule(() -> {
+        connection.clientSession().executor().schedule(() -> {
             long runtimeEntityId = connection.consumePendingPostSwitchInit(backend);
             if (runtimeEntityId <= 0) {
                 return;
@@ -330,7 +330,7 @@ public final class BackendSwitchReset {
             return;
         }
         for (BedrockPacket statePacket : deferred) {
-            connection.client().sendPacket(statePacket);
+            connection.clientSession().sendPacket(statePacket);
         }
         if (connection.isPacketTraceActive()) {
             System.out.printf(
@@ -359,13 +359,13 @@ public final class BackendSwitchReset {
         }
         int replayed = 0;
         for (BedrockPacket worldPacket : deferred) {
-            if (!connection.client().isConnected()) {
+            if (!connection.clientSession().isConnected()) {
                 // These hold pooled chunk buffers, so a client that left mid-replay still has to have
                 // the remainder freed rather than dropped on the floor.
                 ReferenceCountUtil.release(worldPacket);
                 continue;
             }
-            connection.client().sendPacket(worldPacket);
+            connection.clientSession().sendPacket(worldPacket);
             // Deferred entity spawns only become part of the client's world here. Remember them now
             // so the next backend switch removes them before installing that backend's entities. Doing
             // this when the packet was captured would track entities the client never saw if this reset
@@ -391,7 +391,7 @@ public final class BackendSwitchReset {
         move.setMode(MovePlayerPacket.Mode.RESPAWN);
         move.setOnGround(false);
         move.setRidingRuntimeEntityId(0);
-        connection.client().sendPacket(move);
+        connection.clientSession().sendPacket(move);
     }
 
     private void injectDimensionChange(ProxyConnection connection, int dimension, Vector3f position, boolean chunks) {
@@ -400,7 +400,7 @@ public final class BackendSwitchReset {
         change.setPosition(position);
         change.setRespawn(true);
         change.setLoadingScreenId(LOADING_SCREEN_IDS.getAndIncrement());
-        connection.client().sendPacket(change);
+        connection.clientSession().sendPacket(change);
 
         if (chunks) {
             injectChunkPublisherUpdate(connection, position);
@@ -413,11 +413,11 @@ public final class BackendSwitchReset {
         action.setBlockPosition(Vector3i.ZERO);
         action.setResultPosition(Vector3i.ZERO);
         action.setFace(0);
-        connection.client().sendPacket(action);
+        connection.clientSession().sendPacket(action);
     }
 
     private void scheduleAckFallback(ProxyConnection connection) {
-        connection.client().executor().schedule(() -> {
+        connection.clientSession().executor().schedule(() -> {
             if (!isActive()) {
                 return;
             }
@@ -434,7 +434,7 @@ public final class BackendSwitchReset {
         NetworkChunkPublisherUpdatePacket update = new NetworkChunkPublisherUpdatePacket();
         update.setPosition(toBlockPosition(position));
         update.setRadius(RESET_CHUNK_RADIUS);
-        connection.client().sendPacket(update);
+        connection.clientSession().sendPacket(update);
     }
 
     private static void injectEmptyChunks(ProxyConnection connection, Vector3f position, int dimension) {
@@ -449,7 +449,7 @@ public final class BackendSwitchReset {
                 chunk.setSubChunksLength(1);
                 chunk.setCachingEnabled(false);
                 chunk.setData(emptyChunkData(dimension).retainedSlice());
-                connection.client().sendPacket(chunk);
+                connection.clientSession().sendPacket(chunk);
             }
         }
     }

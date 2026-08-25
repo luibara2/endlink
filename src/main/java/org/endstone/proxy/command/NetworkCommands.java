@@ -291,6 +291,6 @@ public final class NetworkCommands {
      * codec to encode a message with.
      */
     private static boolean isInGame(ProxyConnection connection) {
-        return connection.client().isConnected() && connection.hasClientJoinedWorld();
+        return connection.clientSession().isConnected() && connection.hasClientJoinedWorld();
     }
 }

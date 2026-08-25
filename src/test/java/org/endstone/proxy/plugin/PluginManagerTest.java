@@ -1,7 +1,12 @@
 package org.endstone.proxy.plugin;
 
 import org.endstone.proxy.config.ProxyConfig;
+import org.endstone.proxy.frontend.FrontendAcceptor;
+import org.endstone.proxy.frontend.FrontendDescriptor;
+import org.endstone.proxy.frontend.FrontendOpenRequest;
+import org.endstone.proxy.frontend.FrontendOpenResult;
 import org.endstone.proxy.frontend.FrontendService;
+import org.endstone.proxy.frontend.FrontendTransport;
 import org.endstone.proxy.protocol.CanonicalProtocol;
 import org.junit.jupiter.api.Test;
 
@@ -13,11 +18,16 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Properties;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -78,8 +88,48 @@ class PluginManagerTest {
 
         manager.proxyReady(() -> frontends);
 
-        assertEquals(frontends, RuntimeAwarePlugin.frontends);
+        assertTrue(RuntimeAwarePlugin.frontends != null);
         manager.disableAll();
+    }
+
+    @Test
+    void frontendRegistrationsAreClosedWhenRuntimeStartupThrows() throws Exception {
+        Path plugins = Files.createTempDirectory("endlink-plugins");
+        writeAddonJar(plugins.resolve("FailingRuntime.jar"), "FailingRuntime", FailingRuntimePlugin.class);
+        PluginManager manager = new PluginManager(plugins, config());
+        manager.enableAll();
+        RecordingFrontendService frontends = new RecordingFrontendService();
+
+        manager.proxyReady(() -> frontends);
+
+        assertTrue(frontends.acceptorClosed.get());
+        manager.disableAll();
+    }
+
+    @Test
+    void runtimeShutdownWaitsForAnAcceptorThatWasClosedReentrantlyEarlier() throws Exception {
+        Path plugins = Files.createTempDirectory("endlink-plugins");
+        writeAddonJar(plugins.resolve("SelfClosingRuntime.jar"), "SelfClosingRuntime", SelfClosingRuntimePlugin.class);
+        SelfClosingRuntimePlugin.disabled.set(false);
+        PluginManager manager = new PluginManager(plugins, config());
+        manager.enableAll();
+        TwoPhaseFrontendService frontends = new TwoPhaseFrontendService();
+        manager.proxyReady(() -> frontends);
+        assertEquals(1, frontends.closeCalls.get());
+        CountDownLatch disableReturned = new CountDownLatch(1);
+        Thread disableThread = new Thread(() -> {
+            manager.disableAll();
+            disableReturned.countDown();
+        });
+        disableThread.start();
+
+        assertTrue(frontends.secondCloseEntered.await(2, TimeUnit.SECONDS));
+        assertFalse(SelfClosingRuntimePlugin.disabled.get());
+        assertFalse(disableReturned.await(150, TimeUnit.MILLISECONDS));
+        frontends.releaseSecondClose.countDown();
+        assertTrue(disableReturned.await(2, TimeUnit.SECONDS));
+        assertTrue(SelfClosingRuntimePlugin.disabled.get());
+        disableThread.join();
     }
 
     /**
@@ -181,6 +231,12 @@ class PluginManagerTest {
     public static final class ThrowingPlugin implements EndlinkPlugin {
         @Override
         public void onEnable(PluginContext context) {
+            context.addTrustedListener(new TrustedListenerSpec(
+                    new InetSocketAddress("127.0.0.1", 19137),
+                    CanonicalProtocol.V1_26_30.codec(),
+                    "must-be-rolled-back",
+                    "*"
+            ));
             throw new IllegalStateException("this addon is broken on purpose");
         }
     }
@@ -195,6 +251,108 @@ class PluginManagerTest {
         @Override
         public void onProxyReady(PluginRuntime runtime) {
             frontends = runtime.frontends();
+        }
+    }
+
+    public static final class FailingRuntimePlugin implements EndlinkPlugin {
+        @Override
+        public void onEnable(PluginContext context) {
+        }
+
+        @Override
+        public void onProxyReady(PluginRuntime runtime) {
+            runtime.frontends().register(new FrontendDescriptor(
+                    "failing-runtime",
+                    CanonicalProtocol.V1_26_40,
+                    "*"
+            ));
+            throw new IllegalStateException("startup failed after registration");
+        }
+    }
+
+    public static final class SelfClosingRuntimePlugin implements EndlinkPlugin {
+        static final AtomicBoolean disabled = new AtomicBoolean();
+
+        @Override
+        public void onEnable(PluginContext context) {
+        }
+
+        @Override
+        public void onProxyReady(PluginRuntime runtime) {
+            runtime.frontends().register(new FrontendDescriptor(
+                    "self-closing-runtime",
+                    CanonicalProtocol.V1_26_40,
+                    "*"
+            )).close();
+        }
+
+        @Override
+        public void onDisable() {
+            disabled.set(true);
+        }
+    }
+
+    private static final class RecordingFrontendService implements FrontendService {
+        private final AtomicBoolean acceptorClosed = new AtomicBoolean();
+
+        @Override
+        public FrontendAcceptor register(FrontendDescriptor descriptor) {
+            return new FrontendAcceptor() {
+                @Override
+                public FrontendDescriptor descriptor() {
+                    return descriptor;
+                }
+
+                @Override
+                public FrontendOpenResult open(FrontendOpenRequest request, FrontendTransport transport) {
+                    return new FrontendOpenResult.Rejected(
+                            FrontendOpenResult.RejectionCode.FRONTEND_CLOSED,
+                            "not used"
+                    );
+                }
+
+                @Override
+                public void close() {
+                    acceptorClosed.set(true);
+                }
+            };
+        }
+    }
+
+    private static final class TwoPhaseFrontendService implements FrontendService {
+        private final AtomicInteger closeCalls = new AtomicInteger();
+        private final CountDownLatch secondCloseEntered = new CountDownLatch(1);
+        private final CountDownLatch releaseSecondClose = new CountDownLatch(1);
+
+        @Override
+        public FrontendAcceptor register(FrontendDescriptor descriptor) {
+            return new FrontendAcceptor() {
+                @Override
+                public FrontendDescriptor descriptor() {
+                    return descriptor;
+                }
+
+                @Override
+                public FrontendOpenResult open(FrontendOpenRequest request, FrontendTransport transport) {
+                    return new FrontendOpenResult.Rejected(
+                            FrontendOpenResult.RejectionCode.FRONTEND_CLOSED,
+                            "not used"
+                    );
+                }
+
+                @Override
+                public void close() {
+                    if (closeCalls.incrementAndGet() < 2) {
+                        return;
+                    }
+                    secondCloseEntered.countDown();
+                    try {
+                        releaseSecondClose.await();
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
         }
     }
 }

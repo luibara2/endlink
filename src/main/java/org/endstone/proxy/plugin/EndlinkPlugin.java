@@ -33,8 +33,8 @@ public interface EndlinkPlugin {
     /**
      * Called once every listener is bound and accepting connections.
      *
-     * <p>Where an addon starts anything that connects <em>into</em> the proxy. an addon that fronts the proxy launches its translator here, because that translator's first act is to dial the trusted listener it asked
-     * for in {@link #onEnable}.</p>
+     * <p>Where an addon starts anything that connects <em>into</em> the proxy. Legacy addons may launch
+     * a trusted-listener client here; new frontends should override the runtime-aware overload.</p>
      */
     default void onProxyReady() throws Exception {
     }

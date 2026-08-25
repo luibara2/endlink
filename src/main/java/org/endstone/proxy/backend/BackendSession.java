@@ -58,14 +58,14 @@ public final class BackendSession extends BedrockClientSession {
     @Override
     protected void onClose() {
         super.onClose();
-        if (disconnectClientOnClose && connection != null && connection.client().isConnected()) {
+        if (disconnectClientOnClose && connection != null && connection.clientSession().isConnected()) {
             // During a join sequence the next candidate is already being tried, and kicking here
             // would end the session that sequence exists to save. JoinFailover disconnects instead,
             // once the list runs out.
             if (connection.isJoinSequenceActive() && !connection.hasClientJoinedWorld()) {
                 return;
             }
-            connection.client().disconnect("Backend disconnected");
+            connection.clientSession().disconnect("Backend disconnected");
         }
     }
 }

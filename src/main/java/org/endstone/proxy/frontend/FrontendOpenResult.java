@@ -26,6 +26,7 @@ public sealed interface FrontendOpenResult
     enum RejectionCode {
         FRONTEND_CLOSED,
         DUPLICATE_IDENTITY,
+        INVALID_IDENTITY,
         PROXY_FULL,
         PROXY_SHUTTING_DOWN,
         INTERNAL_ERROR

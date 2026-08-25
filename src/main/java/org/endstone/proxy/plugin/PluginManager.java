@@ -2,6 +2,12 @@ package org.endstone.proxy.plugin;
 
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.endstone.proxy.config.ProxyConfig;
+import org.endstone.proxy.frontend.FrontendAcceptor;
+import org.endstone.proxy.frontend.FrontendDescriptor;
+import org.endstone.proxy.frontend.FrontendOpenRequest;
+import org.endstone.proxy.frontend.FrontendOpenResult;
+import org.endstone.proxy.frontend.FrontendService;
+import org.endstone.proxy.frontend.FrontendTransport;
 import org.endstone.proxy.protocol.CanonicalProtocol;
 import org.endstone.proxy.protocol.PacketTranslator;
 
@@ -13,8 +19,13 @@ import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.jar.JarFile;
 
 /**
@@ -39,6 +50,7 @@ public final class PluginManager {
     private final List<LoadedPlugin> plugins = new ArrayList<>();
     private final List<ProtocolUpgrade> protocolUpgrades = new ArrayList<>();
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
+    private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
 
     public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
     }
@@ -132,7 +144,26 @@ public final class PluginManager {
 
         Path dataFolder = pluginsDirectory.resolve(name);
         Files.createDirectories(dataFolder);
-        plugin.onEnable(new Context(name, dataFolder));
+        int protocolUpgradeCount = protocolUpgrades.size();
+        int trustedListenerCount = trustedListeners.size();
+        try {
+            plugin.onEnable(new Context(name, dataFolder));
+        } catch (Throwable throwable) {
+            protocolUpgrades.subList(protocolUpgradeCount, protocolUpgrades.size()).clear();
+            trustedListeners.subList(trustedListenerCount, trustedListeners.size()).clear();
+            try {
+                classLoader.close();
+            } catch (IOException closeFailure) {
+                throwable.addSuppressed(closeFailure);
+            }
+            if (throwable instanceof Exception exception) {
+                throw exception;
+            }
+            if (throwable instanceof Error error) {
+                throw error;
+            }
+            throw new IllegalStateException(throwable);
+        }
         plugins.add(new LoadedPlugin(name, plugin, classLoader));
         System.out.printf("Enabled addon %s.%n", name);
     }
@@ -154,9 +185,20 @@ public final class PluginManager {
             throw new IllegalArgumentException("runtime cannot be null");
         }
         for (LoadedPlugin loaded : plugins) {
+            ScopedPluginRuntime previous = pluginRuntimes.remove(loaded);
+            if (previous != null) {
+                previous.close();
+            }
+            ScopedPluginRuntime scopedRuntime = null;
             try {
-                loaded.plugin().onProxyReady(runtime);
+                scopedRuntime = new ScopedPluginRuntime(runtime);
+                pluginRuntimes.put(loaded, scopedRuntime);
+                loaded.plugin().onProxyReady(scopedRuntime);
             } catch (Throwable throwable) {
+                if (scopedRuntime != null) {
+                    pluginRuntimes.remove(loaded, scopedRuntime);
+                    scopedRuntime.close();
+                }
                 System.out.printf("Addon %s failed to start: %s.%n", loaded.name(), throwable);
             }
         }
@@ -166,6 +208,10 @@ public final class PluginManager {
     public void disableAll() {
         for (int i = plugins.size() - 1; i >= 0; i--) {
             LoadedPlugin loaded = plugins.get(i);
+            ScopedPluginRuntime runtime = pluginRuntimes.remove(loaded);
+            if (runtime != null) {
+                runtime.close();
+            }
             try {
                 loaded.plugin().onDisable();
             } catch (Throwable ignored) {
@@ -178,6 +224,7 @@ public final class PluginManager {
             }
         }
         plugins.clear();
+        pluginRuntimes.clear();
     }
 
     public boolean isEmpty() {
@@ -216,6 +263,105 @@ public final class PluginManager {
         @Override
         public void addTrustedListener(TrustedListenerSpec spec) {
             trustedListeners.add(spec);
+        }
+    }
+
+    /** Gives one addon ownership only of the frontend acceptors it registered. */
+    private static final class ScopedPluginRuntime implements PluginRuntime, AutoCloseable {
+        private final ScopedFrontendService frontends;
+
+        private ScopedPluginRuntime(PluginRuntime delegate) {
+            this.frontends = new ScopedFrontendService(delegate.frontends());
+        }
+
+        @Override
+        public FrontendService frontends() {
+            return frontends;
+        }
+
+        @Override
+        public void close() {
+            frontends.close();
+        }
+    }
+
+    private static final class ScopedFrontendService implements FrontendService, AutoCloseable {
+        private final FrontendService delegate;
+        private final Set<TrackedFrontendAcceptor> acceptors = new LinkedHashSet<>();
+        private boolean closed;
+
+        private ScopedFrontendService(FrontendService delegate) {
+            if (delegate == null) {
+                throw new IllegalArgumentException("frontend service cannot be null");
+            }
+            this.delegate = delegate;
+        }
+
+        @Override
+        public synchronized FrontendAcceptor register(FrontendDescriptor descriptor) {
+            if (closed) {
+                throw new IllegalStateException("the addon runtime is closed");
+            }
+            TrackedFrontendAcceptor acceptor = new TrackedFrontendAcceptor(delegate.register(descriptor));
+            acceptors.add(acceptor);
+            return acceptor;
+        }
+
+        @Override
+        public void close() {
+            List<TrackedFrontendAcceptor> toClose;
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                toClose = List.copyOf(acceptors);
+                acceptors.clear();
+            }
+            for (TrackedFrontendAcceptor acceptor : toClose) {
+                try {
+                    acceptor.close();
+                } catch (Throwable throwable) {
+                    System.err.printf("Could not close an addon-owned direct frontend: %s.%n", throwable);
+                }
+            }
+        }
+    }
+
+    private static final class TrackedFrontendAcceptor implements FrontendAcceptor {
+        private final FrontendAcceptor delegate;
+        private final AtomicBoolean open = new AtomicBoolean(true);
+
+        private TrackedFrontendAcceptor(FrontendAcceptor delegate) {
+            if (delegate == null) {
+                throw new IllegalStateException("frontend service returned a null acceptor");
+            }
+            this.delegate = delegate;
+        }
+
+        @Override
+        public FrontendDescriptor descriptor() {
+            return delegate.descriptor();
+        }
+
+        @Override
+        public FrontendOpenResult open(FrontendOpenRequest request, FrontendTransport transport) {
+            if (!open.get()) {
+                return new FrontendOpenResult.Rejected(
+                        FrontendOpenResult.RejectionCode.FRONTEND_CLOSED,
+                        "Frontend is closed"
+                );
+            }
+            return delegate.open(request, transport);
+        }
+
+        @Override
+        public void close() {
+            open.set(false);
+            // Keep the wrapper tracked for the add-on's whole lifetime. A reentrant first close may
+            // return before its own callback does; scope shutdown calls the idempotent delegate again
+            // from outside that callback and therefore waits before closing the add-on classloader.
+            delegate.close();
         }
     }
 

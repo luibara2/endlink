@@ -11,6 +11,7 @@ import org.cloudburstmc.protocol.bedrock.packet.StartGamePacket;
 import org.cloudburstmc.protocol.common.DefinitionRegistry;
 import org.cloudburstmc.protocol.common.NamedDefinition;
 import org.cloudburstmc.protocol.common.SimpleDefinitionRegistry;
+import org.endstone.proxy.listener.ListenerSession;
 import org.endstone.proxy.palette.ItemPaletteMapping;
 import org.endstone.proxy.session.ProxyClientSession;
 
@@ -36,12 +37,50 @@ public final class CodecDefinitionState {
         }
     }
 
+    /** Binary-compatibility overload for addons compiled before transport-neutral client sessions. */
+    public static void syncFromStartGame(
+            BedrockSession backend,
+            BedrockSession client,
+            StartGamePacket packet
+    ) {
+        if (!packet.getItemDefinitions().isEmpty()) {
+            syncItemDefinitions(backend, client, packet.getItemDefinitions());
+        }
+    }
+
+    /** Resolves source calls where a legacy listener implements both supported session types. */
+    public static void syncFromStartGame(
+            BedrockSession backend,
+            ListenerSession client,
+            StartGamePacket packet
+    ) {
+        syncFromStartGame(backend, (ProxyClientSession) client, packet);
+    }
+
     public static void syncFromItemComponents(
             BedrockSession backend,
             ProxyClientSession client,
             ItemComponentPacket packet
     ) {
         syncItemDefinitions(backend, client, packet.getItems());
+    }
+
+    /** Binary-compatibility overload for addons compiled before transport-neutral client sessions. */
+    public static void syncFromItemComponents(
+            BedrockSession backend,
+            BedrockSession client,
+            ItemComponentPacket packet
+    ) {
+        syncItemDefinitions(backend, client, packet.getItems());
+    }
+
+    /** Resolves source calls where a legacy listener implements both supported session types. */
+    public static void syncFromItemComponents(
+            BedrockSession backend,
+            ListenerSession client,
+            ItemComponentPacket packet
+    ) {
+        syncFromItemComponents(backend, (ProxyClientSession) client, packet);
     }
 
     /**
@@ -60,6 +99,25 @@ public final class CodecDefinitionState {
         client.codecHelper().setItemDefinitions(mapping.clientSide());
     }
 
+    /** Binary-compatibility overload for addons compiled before transport-neutral client sessions. */
+    public static void installItemMapping(
+            BedrockSession backend,
+            BedrockSession client,
+            ItemPaletteMapping mapping
+    ) {
+        backend.getPeer().getCodecHelper().setItemDefinitions(mapping.backendSide());
+        client.getPeer().getCodecHelper().setItemDefinitions(mapping.clientSide());
+    }
+
+    /** Resolves source calls where a legacy listener implements both supported session types. */
+    public static void installItemMapping(
+            BedrockSession backend,
+            ListenerSession client,
+            ItemPaletteMapping mapping
+    ) {
+        installItemMapping(backend, (ProxyClientSession) client, mapping);
+    }
+
     public static void syncFromCameraPresets(
             BedrockSession backend,
             ProxyClientSession client,
@@ -73,6 +131,31 @@ public final class CodecDefinitionState {
         DefinitionRegistry<NamedDefinition> definitions = builder.build();
         backend.getPeer().getCodecHelper().setCameraPresetDefinitions(definitions);
         client.codecHelper().setCameraPresetDefinitions(definitions);
+    }
+
+    /** Binary-compatibility overload for addons compiled before transport-neutral client sessions. */
+    public static void syncFromCameraPresets(
+            BedrockSession backend,
+            BedrockSession client,
+            CameraPresetsPacket packet
+    ) {
+        SimpleDefinitionRegistry.Builder<NamedDefinition> builder = SimpleDefinitionRegistry.builder();
+        for (int i = 0; i < packet.getPresets().size(); i++) {
+            builder.add(CameraPresetDefinition.from(packet.getPresets().get(i), i));
+        }
+
+        DefinitionRegistry<NamedDefinition> definitions = builder.build();
+        backend.getPeer().getCodecHelper().setCameraPresetDefinitions(definitions);
+        client.getPeer().getCodecHelper().setCameraPresetDefinitions(definitions);
+    }
+
+    /** Resolves source calls where a legacy listener implements both supported session types. */
+    public static void syncFromCameraPresets(
+            BedrockSession backend,
+            ListenerSession client,
+            CameraPresetsPacket packet
+    ) {
+        syncFromCameraPresets(backend, (ProxyClientSession) client, packet);
     }
 
     private static void syncItemDefinitions(
@@ -90,6 +173,23 @@ public final class CodecDefinitionState {
         DefinitionRegistry<ItemDefinition> definitions = builder.build();
         backend.getPeer().getCodecHelper().setItemDefinitions(definitions);
         client.codecHelper().setItemDefinitions(definitions);
+    }
+
+    private static void syncItemDefinitions(
+            BedrockSession backend,
+            BedrockSession client,
+            Iterable<? extends ItemDefinition> itemDefinitions
+    ) {
+        SimpleDefinitionRegistry.Builder<ItemDefinition> builder = SimpleDefinitionRegistry.builder();
+        builder.add(ItemDefinition.AIR);
+        builder.add(new SimpleItemDefinition("minecraft:empty", 0, false));
+        for (ItemDefinition definition : itemDefinitions) {
+            builder.add(definition);
+        }
+
+        DefinitionRegistry<ItemDefinition> definitions = builder.build();
+        backend.getPeer().getCodecHelper().setItemDefinitions(definitions);
+        client.getPeer().getCodecHelper().setItemDefinitions(definitions);
     }
 
     public static DefinitionRegistry<BlockDefinition> unknownBlockDefinitions() {

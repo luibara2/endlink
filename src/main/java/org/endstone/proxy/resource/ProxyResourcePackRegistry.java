@@ -6,6 +6,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackDataInfoPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackStackPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePacksInfoPacket;
+import org.endstone.proxy.listener.ListenerSession;
 import org.endstone.proxy.session.ProxyClientSession;
 
 import java.io.ByteArrayInputStream;
@@ -703,6 +704,11 @@ public final class ProxyResourcePackRegistry {
         client.sendPacket(dataInfo);
     }
 
+    /** Binary-compatibility overload for addons compiled against the RakNet-only API. */
+    public void sendDataInfo(ListenerSession client, UUID packId) {
+        sendDataInfo((ProxyClientSession) client, packId);
+    }
+
     /** Send a ResourcePackChunkDataPacket to client for a proxy pack chunk. */
     public void sendChunk(ProxyClientSession client, UUID packId, int chunkIndex) {
         ProxyResourcePackEntry pack = packsByUuid.get(packId);
@@ -720,6 +726,11 @@ public final class ProxyResourcePackRegistry {
         chunkData.setProgress((long) start);
         chunkData.setData(Unpooled.wrappedBuffer(chunk));
         client.sendPacket(chunkData);
+    }
+
+    /** Binary-compatibility overload for addons compiled against the RakNet-only API. */
+    public void sendChunk(ListenerSession client, UUID packId, int chunkIndex) {
+        sendChunk((ProxyClientSession) client, packId, chunkIndex);
     }
 
     // ---- version helpers ----

@@ -126,17 +126,17 @@ public final class BackendFailover {
                 System.err.printf(
                         "Protocol fault on backend %s for %s: %s. Disconnecting rather than failing over%s.%n",
                         lostBackendName,
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         fault.detail(),
                         policy.logsToFile() ? " (logged to " + policy.logFile() + ")" : ""
                 );
-                if (connection.client().isConnected()) {
-                    connection.client().disconnect(policy.message());
+                if (connection.clientSession().isConnected()) {
+                    connection.clientSession().disconnect(policy.message());
                 }
                 return true;
             }
         }
-        if (!failoverConfig.enabled() || !connection.client().isConnected()) {
+        if (!failoverConfig.enabled() || !connection.clientSession().isConnected()) {
             return false;
         }
         if (!connection.hasClientJoinedWorld()) {
@@ -155,7 +155,7 @@ public final class BackendFailover {
             System.out.printf(
                     "No failover target configured for backend %s; disconnecting %s.%n",
                     lostBackendName,
-                    connection.client().getSocketAddress()
+                    connection.clientSession().getSocketAddress()
             );
             return false;
         }
@@ -163,7 +163,7 @@ public final class BackendFailover {
         if (start != ProxyConnection.FailoverStart.STARTED) {
             System.out.printf(
                     "Not failing %s over from backend %s: %s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     lostBackendName,
                     start == ProxyConnection.FailoverStart.TOO_MANY
                             ? "too many failovers in a row, the fallbacks are dropping the player as fast as they arrive"
@@ -201,20 +201,20 @@ public final class BackendFailover {
             System.out.printf(
                     "Backend %s died under %s (%s); failing over through %s.%n",
                     lostBackendName,
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     reason,
                     targets.stream().map(BackendConfig::name).toList()
             );
             sendMessage(connection, "Lost connection to " + lostBackendName + ".");
             for (BackendConfig target : targets) {
-                if (!connection.client().isConnected()) {
+                if (!connection.clientSession().isConnected()) {
                     return;
                 }
                 sendMessage(connection, "Moving you to " + target.name() + "...");
                 if (attempt(connection, target)) {
                     System.out.printf(
                             "Failed over %s from backend %s to %s.%n",
-                            connection.client().getSocketAddress(),
+                            connection.clientSession().getSocketAddress(),
                             lostBackendName,
                             target.name()
                     );
@@ -223,22 +223,22 @@ public final class BackendFailover {
             }
             System.out.printf(
                     "Failover exhausted for %s after losing backend %s; no fallback of %s accepted the player.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     lostBackendName,
                     targets.stream().map(BackendConfig::name).toList()
             );
-            if (connection.client().isConnected()) {
-                connection.client().disconnect(reason);
+            if (connection.clientSession().isConnected()) {
+                connection.clientSession().disconnect(reason);
             }
         } catch (Exception exception) {
             System.err.printf(
                     "Failover for %s after losing backend %s failed unexpectedly: %s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     lostBackendName,
                     exception
             );
-            if (connection.client().isConnected()) {
-                connection.client().disconnect(reason);
+            if (connection.clientSession().isConnected()) {
+                connection.clientSession().disconnect(reason);
             }
         } finally {
             connection.finishFailover();
@@ -283,7 +283,7 @@ public final class BackendFailover {
     }
 
     private static void sendMessage(ProxyConnection connection, String message) {
-        if (!connection.client().isConnected()) {
+        if (!connection.clientSession().isConnected()) {
             return;
         }
         TextPacket packet = new TextPacket();
@@ -292,6 +292,6 @@ public final class BackendFailover {
         packet.setSourceName("");
         packet.setMessage(message);
         packet.setXuid("");
-        connection.client().sendPacket(packet);
+        connection.clientSession().sendPacket(packet);
     }
 }

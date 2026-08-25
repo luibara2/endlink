@@ -82,7 +82,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                     "Trace serverbound #%d +%dms from %s: %s backend=%s pending=%s switchReset=%s.%n",
                     traceSequence,
                     connection.elapsedMillis(),
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     packet.getClass().getSimpleName(),
                     connection.backendName(),
                     connection.pendingBackend() != null,
@@ -102,7 +102,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 // avoid. Forwarding resumes once the fallback's StartGame swaps in a live backend.
                 return PacketSignal.HANDLED;
             }
-            connection.client().disconnect("Backend is not connected");
+            connection.clientSession().disconnect("Backend is not connected");
             return PacketSignal.HANDLED;
         }
 
@@ -116,7 +116,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                     "Dropped a malformed packet id=%d from %s rather than relaying it to backend %s."
                             + " The reason is on the UNDECODABLE line above.%n",
                     unknownPacket.getPacketId(),
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     connection.backendName()
             );
             return PacketSignal.HANDLED;
@@ -130,7 +130,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (isCrossProtocol() && shouldDropCrossProtocolServerbound(packet)) {
             System.out.printf(
                     "Dropping serverbound cross-protocol packet from %s for backend protocol %d: %s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     connection.sessionProfile().backendCodec().getProtocolVersion(),
                     packet.getClass().getSimpleName()
             );
@@ -140,7 +140,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (isEarlyCrossProtocolJoinPacket(packet)) {
             System.out.printf(
                     "Dropping early cross-protocol join packet before first LevelChunk from %s for 1.21.130 backend: %s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     packet.getClass().getSimpleName()
             );
             return PacketSignal.HANDLED;
@@ -149,7 +149,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (packet instanceof PacketViolationWarningPacket violation) {
             System.err.printf(
                     "Client packet violation from %s: type=%s severity=%s packetId=%d message=%s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     violation.getType(),
                     violation.getSeverity(),
                     violation.getPacketCauseId(),
@@ -172,7 +172,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 if (connection.isPacketTraceActive()) {
                     System.out.printf(
                             "Forwarding real initial cross-protocol loading-screen start from %s even though backend was already primed.%n",
-                            connection.client().getSocketAddress()
+                            connection.clientSession().getSocketAddress()
                     );
                 }
             }
@@ -286,7 +286,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 disabledCache.setSupported(false);
                 System.out.printf(
                         "Disabling backend blob cache for cross-protocol join from %s to backend %s: clientSupported=%s backendSupported=false.%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         connection.backendName(),
                         cacheStatus.isSupported()
                 );
@@ -317,7 +317,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             // send it, and answering here anyway would deliver the copy it just rejected.
             if (packet instanceof ResourcePackChunkRequestPacket chunkRequest
                     && connection.isProxyServedPack(chunkRequest.getPackId())) {
-                registry.sendChunk(connection.client(), chunkRequest.getPackId(), chunkRequest.getChunkIndex());
+                registry.sendChunk(connection.clientSession(), chunkRequest.getPackId(), chunkRequest.getChunkIndex());
                 return PacketSignal.HANDLED;
             }
             // Filter proxy pack IDs out of send_packs before forwarding to backend.
@@ -334,7 +334,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             if (isClientSideCommandPreview(commandRequest)) {
                 System.out.printf(
                         "Suppressing client-side command preview from %s: %s%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         commandRequest.getCommand()
                 );
                 return PacketSignal.HANDLED;
@@ -347,7 +347,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             if (connection.isPacketTraceActive()) {
                 System.out.printf(
                         "Forwarding native command from %s to backend %s: %s%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         connection.backendName(),
                         commandRequest.getCommand()
                 );
@@ -374,13 +374,13 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             return;
         }
         for (BedrockPacket spawn : deferred) {
-            connection.client().sendPacket(spawn);
+            connection.clientSession().sendPacket(spawn);
         }
         if (connection.isPacketTraceActive()) {
             System.out.printf(
                     "Replayed %d deferred initial entity spawn(s) for %s after local player initialized.%n",
                     deferred.size(),
-                    connection.client().getSocketAddress()
+                    connection.clientSession().getSocketAddress()
             );
         }
     }
@@ -439,7 +439,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (FORCED_CHUNK_RADIUS > 0 && request.getRadius() > FORCED_CHUNK_RADIUS) {
             System.out.printf(
                     "Diagnostics: forcing chunk radius for %s: radius=%d maxRadius=%d -> %d.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     request.getRadius(),
                     request.getMaxRadius(),
                     FORCED_CHUNK_RADIUS
@@ -456,7 +456,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 && request.getRadius() > INITIAL_CROSS_PROTOCOL_BACKEND_CHUNK_RADIUS) {
             System.out.printf(
                     "Clamping initial cross-protocol chunk radius request from %s for backend join: radius=%d maxRadius=%d -> radius=%d.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     request.getRadius(),
                     request.getMaxRadius(),
                     INITIAL_CROSS_PROTOCOL_BACKEND_CHUNK_RADIUS
@@ -467,7 +467,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (request.getMaxRadius() > 0 && request.getMaxRadius() < request.getRadius()) {
             System.out.printf(
                     "Normalizing cross-protocol chunk radius request from %s: radius=%d maxRadius=%d -> radius=%d.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     request.getRadius(),
                     request.getMaxRadius(),
                     request.getMaxRadius()
@@ -485,7 +485,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         CommandOriginData origin = commandRequest.getCommandOriginData();
         System.out.printf(
                 "Command request from %s: command=%s internal=%s version=%d commandVersion=%s origin=%s requestId=%s playerId=%d.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 commandRequest.getCommand(),
                 commandRequest.isInternal(),
                 commandRequest.getVersion(),
@@ -522,7 +522,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             UUID uuid = extractPackUuid(packId);
             if (uuid != null && connection.isProxyServedPack(uuid)) {
                 // Send DataInfo for this proxy pack directly to the client.
-                registry.sendDataInfo(connection.client(), uuid);
+                registry.sendDataInfo(connection.clientSession(), uuid);
             } else {
                 backendPackIds.add(packId);
             }
@@ -600,7 +600,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                     connection.backendName(),
                     packet.getClass().getSimpleName(),
                     translated.getClass().getSimpleName(),
-                    connection.client().isConnected(),
+                    connection.clientSession().isConnected(),
                     backend.isConnected()
             );
         }
@@ -631,7 +631,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (!displayName.equals(text.getSourceName()) || forgedXuid) {
             System.out.printf(
                     "Rewrote serverbound chat identity from %s: sourceName=%s xuid=%s -> %s/%s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     text.getSourceName(),
                     text.getXuid(),
                     displayName,
@@ -870,7 +870,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (!connection.hasForwardedLevelChunk()) {
             System.out.printf(
                     "Consumed early cross-protocol camera aim-assist instruction from %s before chunks: action=%s presetId=%s allow=%s.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     instruction.getAction(),
                     instruction.getPresetId(),
                     instruction.isAllowAimAssist()
@@ -885,10 +885,10 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         response.setDistance(5.7f);
         response.setTargetMode(CameraAimAssistPacket.TargetMode.ANGLE);
         response.setShowDebugRender(false);
-        connection.client().sendPacket(response);
+        connection.clientSession().sendPacket(response);
         System.out.printf(
                 "Handled cross-protocol camera aim-assist instruction locally for %s: action=%s presetId=%s allow=%s.%n",
-                connection.client().getSocketAddress(),
+                connection.clientSession().getSocketAddress(),
                 instruction.getAction(),
                 instruction.getPresetId(),
                 instruction.isAllowAimAssist()
@@ -914,11 +914,11 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         }
 
         if (missingKnownBlobs > 0) {
-            connection.client().sendPacket(response);
+            connection.clientSession().sendPacket(response);
             System.out.printf(
                     "Answered %d synthetic client chunk blob miss(es) for %s: acks=%d naks=%d firstNaks=%s.%n",
                     missingKnownBlobs,
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     blobStatus.getAcks().size(),
                     blobStatus.getNaks().size(),
                     blobStatus.getNaks().longStream().limit(8).boxed().toList()
@@ -928,7 +928,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             if (!blobStatus.getAcks().isEmpty() || !blobStatus.getNaks().isEmpty()) {
                 System.out.printf(
                         "Consumed synthetic client chunk blob status for %s without misses: acks=%d naks=%d firstAcks=%s firstNaks=%s.%n",
-                        connection.client().getSocketAddress(),
+                        connection.clientSession().getSocketAddress(),
                         blobStatus.getAcks().size(),
                         blobStatus.getNaks().size(),
                         blobStatus.getAcks().longStream().limit(8).boxed().toList(),

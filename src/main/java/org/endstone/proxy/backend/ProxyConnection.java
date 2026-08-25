@@ -6,6 +6,7 @@ import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.math.vector.Vector3f;
 import org.endstone.proxy.auth.ClientLogin;
 import org.endstone.proxy.config.BackendConfig;
+import org.endstone.proxy.listener.ListenerSession;
 import org.endstone.proxy.palette.BackendPaletteStore;
 import org.endstone.proxy.palette.CrossBackendPalette;
 import org.endstone.proxy.resource.BackendPackCache;
@@ -51,6 +52,7 @@ public final class ProxyConnection {
     private BackendSession backend;
     private String backendName;
     private BackendSession pendingBackend;
+    private BackendSession connectingBackend;
     private boolean backendSwitchInProgress;
     private String backendSwitchTarget;
     private long backendSwitchStartedAtMillis;
@@ -104,6 +106,17 @@ public final class ProxyConnection {
     private int forwardedLevelChunks;
 
     public ProxyConnection(
+            ListenerSession client,
+            ProxySessionProfile sessionProfile,
+            ClientLogin clientLogin,
+            KeyPair keyPair,
+            LoginPacket backendLogin,
+            ProxyResourcePackRegistry proxyResourcePackRegistry
+    ) {
+        this((ProxyClientSession) client, sessionProfile, clientLogin, keyPair, backendLogin, proxyResourcePackRegistry);
+    }
+
+    public ProxyConnection(
             ProxyClientSession client,
             ProxySessionProfile sessionProfile,
             ClientLogin clientLogin,
@@ -112,6 +125,19 @@ public final class ProxyConnection {
             ProxyResourcePackRegistry proxyResourcePackRegistry
     ) {
         this(client, sessionProfile, clientLogin, keyPair, backendLogin, proxyResourcePackRegistry, null);
+    }
+
+    public ProxyConnection(
+            ListenerSession client,
+            ProxySessionProfile sessionProfile,
+            ClientLogin clientLogin,
+            KeyPair keyPair,
+            LoginPacket backendLogin,
+            ProxyResourcePackRegistry proxyResourcePackRegistry,
+            BackendPaletteStore backendPaletteStore
+    ) {
+        this((ProxyClientSession) client, sessionProfile, clientLogin, keyPair, backendLogin,
+                proxyResourcePackRegistry, backendPaletteStore);
     }
 
     public ProxyConnection(
@@ -125,6 +151,20 @@ public final class ProxyConnection {
     ) {
         this(client, sessionProfile, clientLogin, keyPair, backendLogin, proxyResourcePackRegistry,
                 backendPaletteStore, null);
+    }
+
+    public ProxyConnection(
+            ListenerSession client,
+            ProxySessionProfile sessionProfile,
+            ClientLogin clientLogin,
+            KeyPair keyPair,
+            LoginPacket backendLogin,
+            ProxyResourcePackRegistry proxyResourcePackRegistry,
+            BackendPaletteStore backendPaletteStore,
+            BackendPackCache backendPackCache
+    ) {
+        this((ProxyClientSession) client, sessionProfile, clientLogin, keyPair, backendLogin,
+                proxyResourcePackRegistry, backendPaletteStore, backendPackCache);
     }
 
     public ProxyConnection(
@@ -149,7 +189,17 @@ public final class ProxyConnection {
         this.backendPackCache = backendPackCache != null ? backendPackCache : BackendPackCache.disabled();
     }
 
-    public ProxyClientSession client() {
+    /**
+     * The RakNet client session used by releases before direct frontends were supported.
+     *
+     * @deprecated use {@link #clientSession()}; a direct frontend has no {@link ListenerSession}
+     */
+    @Deprecated
+    public ListenerSession client() {
+        return client instanceof ListenerSession listener ? listener : null;
+    }
+
+    public ProxyClientSession clientSession() {
         return client;
     }
 
@@ -176,7 +226,7 @@ public final class ProxyConnection {
      * the bridge stamped into their login: their real socket address is the loopback one the embedded
      * the bridge dialled from, which is the same for every bridged player and tells a backend nothing.
      * Anything reporting, logging or verifying a player's address wants this, not
-     * {@code client().getSocketAddress()}.</p>
+     * {@code clientSession().getSocketAddress()}.</p>
      */
     public java.net.SocketAddress clientAddress() {
         java.net.InetSocketAddress bridgeAddress = clientLogin == null ? null : clientLogin.bridgeClientAddress();
@@ -277,16 +327,75 @@ public final class ProxyConnection {
         return pendingBackend;
     }
 
+    public synchronized BackendSession connectingBackend() {
+        return connectingBackend;
+    }
+
+    /** Atomically tracks a newly-created backend only while its client is still connected. */
+    public synchronized boolean tryTrackConnectingBackend(BackendSession backend) {
+        if (backend == null) {
+            throw new IllegalArgumentException("backend cannot be null");
+        }
+        if ((client != null && !client.isConnected())
+                || (connectingBackend != null && connectingBackend != backend)) {
+            return false;
+        }
+        connectingBackend = backend;
+        return true;
+    }
+
+    /** Whether a dialled backend still belongs to this live client connection. */
+    public synchronized boolean isTrackedBackend(BackendSession backend) {
+        return backend != null
+                && (client == null || client.isConnected())
+                && (backend == this.backend || backend == pendingBackend || backend == connectingBackend);
+    }
+
     public synchronized boolean isSwitchingBackend() {
         return backendSwitchInProgress;
     }
 
-    public synchronized void setBackend(String backendName, BackendSession backend) {
+    public void setBackend(String backendName, BackendSession backend) {
+        trySetBackend(backendName, backend);
+    }
+
+    /** Promotes an initial backend only if the client did not close during its handshake. */
+    public boolean trySetBackend(String backendName, BackendSession backend) {
         if (backendName == null || backendName.isBlank()) {
             throw new IllegalArgumentException("backendName cannot be blank");
         }
+        synchronized (this) {
+            boolean untrackedLiveBackend = backend != null
+                    && client != null
+                    && backend != connectingBackend
+                    && backend != pendingBackend
+                    && backend != this.backend;
+            if ((client != null && !client.isConnected()) || untrackedLiveBackend) {
+                if (connectingBackend == backend) {
+                    connectingBackend = null;
+                }
+                if (pendingBackend == backend) {
+                    pendingBackend = null;
+                }
+            } else {
+                installBackend(backendName, backend);
+                return true;
+            }
+        }
+        abandonBackend(backend, "Client disconnected during backend handshake");
+        return false;
+    }
+
+    /** Caller must hold this connection's monitor. */
+    private void installBackend(String backendName, BackendSession backend) {
         this.backendName = backendName;
         this.backend = backend;
+        if (connectingBackend == backend) {
+            connectingBackend = null;
+        }
+        if (pendingBackend == backend) {
+            pendingBackend = null;
+        }
         backendSwitchInProgress = false;
         backendSwitchTarget = null;
         firstLevelChunkForwarded = false;
@@ -311,26 +420,90 @@ public final class ProxyConnection {
         }
     }
 
-    public synchronized BackendSession replaceBackend(String backendName, BackendSession backend) {
-        BackendSession previous = this.backend;
-        setBackend(backendName, backend);
-        if (pendingBackend == backend) {
-            pendingBackend = null;
+    public BackendSession replaceBackend(String backendName, BackendSession backend) {
+        if (backendName == null || backendName.isBlank()) {
+            throw new IllegalArgumentException("backendName cannot be blank");
         }
-        if (previous != null) {
-            previous.setDisconnectClientOnClose(false);
-            previous.discardInboundPackets();
+        BackendSession previous;
+        synchronized (this) {
+            boolean untrackedLiveBackend = backend != null
+                    && client != null
+                    && backend != connectingBackend
+                    && backend != pendingBackend
+                    && backend != this.backend;
+            if ((client != null && !client.isConnected()) || untrackedLiveBackend) {
+                if (pendingBackend == backend) {
+                    pendingBackend = null;
+                }
+                if (connectingBackend == backend) {
+                    connectingBackend = null;
+                }
+                previous = null;
+            } else {
+                previous = this.backend;
+                installBackend(backendName, backend);
+                if (previous != null) {
+                    previous.setDisconnectClientOnClose(false);
+                    previous.discardInboundPackets();
+                }
+                return previous;
+            }
         }
-        return previous;
+        abandonBackend(backend, "Client disconnected during backend switch");
+        return null;
     }
 
     public synchronized void setPendingBackend(BackendSession backend) {
         pendingBackend = backend;
     }
 
+    /** Marks a tracked switch target pending without resurrecting it after its client closed. */
+    public synchronized boolean trySetPendingBackend(BackendSession backend) {
+        if (backend == null) {
+            throw new IllegalArgumentException("backend cannot be null");
+        }
+        if ((client != null && !client.isConnected()) || connectingBackend != backend) {
+            return false;
+        }
+        pendingBackend = backend;
+        return true;
+    }
+
     public synchronized void clearPendingBackend(BackendSession backend) {
         if (pendingBackend == backend) {
             pendingBackend = null;
+        }
+        if (connectingBackend == backend) {
+            connectingBackend = null;
+        }
+    }
+
+    /** Removes a backend from every lifecycle slot without closing it. */
+    public synchronized void detachBackend(BackendSession backend) {
+        if (backend == null) {
+            return;
+        }
+        if (this.backend == backend) {
+            this.backend = null;
+        }
+        if (pendingBackend == backend) {
+            pendingBackend = null;
+        }
+        if (connectingBackend == backend) {
+            connectingBackend = null;
+        }
+    }
+
+    /** Stops an unpromoted backend and removes every lifecycle reference to it. */
+    public void abandonBackend(BackendSession backend, CharSequence reason) {
+        if (backend == null) {
+            return;
+        }
+        detachBackend(backend);
+        backend.setDisconnectClientOnClose(false);
+        backend.discardInboundPackets();
+        if (backend.isConnected()) {
+            backend.disconnect(reason);
         }
     }
 
@@ -967,10 +1140,14 @@ public final class ProxyConnection {
     public void closeBackend(CharSequence reason) {
         BackendSession backend;
         BackendSession pendingBackend;
+        BackendSession connectingBackend;
         synchronized (this) {
             backend = this.backend;
             pendingBackend = this.pendingBackend;
+            connectingBackend = this.connectingBackend;
+            this.backend = null;
             this.pendingBackend = null;
+            this.connectingBackend = null;
         }
         if (backend != null && backend.isConnected()) {
             backend.disconnect(reason);
@@ -979,6 +1156,14 @@ public final class ProxyConnection {
             pendingBackend.setDisconnectClientOnClose(false);
             pendingBackend.discardInboundPackets();
             pendingBackend.disconnect(reason);
+        }
+        if (connectingBackend != null
+                && connectingBackend != backend
+                && connectingBackend != pendingBackend
+                && connectingBackend.isConnected()) {
+            connectingBackend.setDisconnectClientOnClose(false);
+            connectingBackend.discardInboundPackets();
+            connectingBackend.disconnect(reason);
         }
         synchronized (this) {
             backendSwitchReset = null;

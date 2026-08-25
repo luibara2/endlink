@@ -246,7 +246,7 @@ public final class BackendConnector {
         TransferPacket transfer = new TransferPacket();
         transfer.setAddress(target.host());
         transfer.setPort(target.port());
-        connection.client().sendPacket(transfer);
+        connection.clientSession().sendPacket(transfer);
         return true;
     }
 
@@ -338,7 +338,7 @@ public final class BackendConnector {
         connectInternal(connection, backendConfig, true, new BackendActivation() {
             @Override
             public void onReady(BackendSession backend) {
-                connection.setBackend(backendConfig.name(), backend);
+                connection.trySetBackend(backendConfig.name(), backend);
             }
 
             @Override
@@ -353,7 +353,7 @@ public final class BackendConnector {
                         failureMessage(exception, "unreachable"))) {
                     return;
                 }
-                connection.client().disconnect(failureMessage(
+                connection.clientSession().disconnect(failureMessage(
                         exception,
                         "Unable to connect to backend server"
                 ));
@@ -462,7 +462,7 @@ public final class BackendConnector {
                         "Selected backend %s protocol %s for client %s.%n",
                         backendConfig.name(),
                         versionName(backendProtocol.minecraftVersion(), backendProtocol.protocolVersion()),
-                        versionName(connection.client().clientCodec().getMinecraftVersion(), connection.client().clientCodec().getProtocolVersion())
+                        versionName(connection.clientSession().clientCodec().getMinecraftVersion(), connection.clientSession().clientCodec().getProtocolVersion())
                 );
             }
         } catch (UnsupportedVersionPairException exception) {
@@ -507,6 +507,13 @@ public final class BackendConnector {
                         createdSession.set(backend);
                         backend.setConnection(connection);
                         backend.setDisconnectClientOnClose(disconnectClientOnClose);
+                        if (!connection.tryTrackConnectingBackend(backend)) {
+                            connection.abandonBackend(
+                                    backend,
+                                    "Client disconnected before the backend session was initialized"
+                            );
+                            return;
+                        }
                         // Inferred rather than configured wherever possible: a backend that numbers
                         // block ids by palette order is not really a Bedrock server and does not
                         // implement the sub-chunk system either. The config key stays as an override
@@ -514,8 +521,12 @@ public final class BackendConnector {
                         // to set it.
                         backend.setDropSubChunkRequests(
                                 backendConfig.dropSubChunkRequests() || doesNotImplementSubChunks(backendConfig));
-                        if (!disconnectClientOnClose) {
-                            connection.setPendingBackend(backend);
+                        if (!disconnectClientOnClose && !connection.trySetPendingBackend(backend)) {
+                            connection.abandonBackend(
+                                    backend,
+                                    "Client disconnected before the backend switch was initialized"
+                            );
+                            return;
                         }
                         backend.setCodec(connection.sessionProfile().backendCodec());
                         // Must follow setCodec: it replaces the helper this writes to. The version
@@ -569,6 +580,7 @@ public final class BackendConnector {
 
         if (!future.isSuccess()) {
             BackendSession backend = createdSession.get();
+            connection.abandonBackend(backend, "Backend connection failed");
             if (!disconnectClientOnClose && previousProfile != null) {
                 connection.setSessionProfile(previousProfile);
             }
@@ -584,6 +596,17 @@ public final class BackendConnector {
         if (backend == null) {
             throw new IllegalStateException("Connected to backend " + backendConfig.address() + " without creating a Bedrock session");
         }
+        if (!connection.isTrackedBackend(backend)) {
+            boolean clientStillConnected = connection.clientSession().isConnected();
+            connection.abandonBackend(backend, "Client disconnected while connecting to backend");
+            if (clientStillConnected) {
+                guardedActivation.onFailure(
+                        backend,
+                        new IllegalStateException("Backend session lost lifecycle ownership while connecting")
+                );
+            }
+            return;
+        }
 
         RequestNetworkSettingsPacket request = new RequestNetworkSettingsPacket();
         request.setProtocolVersion(connection.sessionProfile().backendCodec().getProtocolVersion());
@@ -595,11 +618,11 @@ public final class BackendConnector {
             BackendConfig backendConfig,
             BackendProtocol backendProtocol
     ) {
-        int clientProtocol = connection.client().clientCodec().getProtocolVersion();
+        int clientProtocol = connection.clientSession().clientCodec().getProtocolVersion();
         return protocolRegistry.findBinding(clientProtocol, backendProtocol.protocolVersion())
                 .orElseThrow(() -> new UnsupportedVersionPairException(
                         "This client and backend version pair is not supported: client "
-                                + versionName(connection.client().clientCodec().getMinecraftVersion(), clientProtocol)
+                                + versionName(connection.clientSession().clientCodec().getMinecraftVersion(), clientProtocol)
                                 + " cannot connect to backend "
                                 + versionName(backendProtocol.minecraftVersion(), backendProtocol.protocolVersion())
                                 + "."
@@ -655,7 +678,7 @@ public final class BackendConnector {
             ProxyConnection connection,
             IOException cause
     ) {
-        BedrockCodec clientCodec = connection.client().clientCodec();
+        BedrockCodec clientCodec = connection.clientSession().clientCodec();
         if (protocolRegistry.findBackendCodec(clientCodec.getProtocolVersion()).isEmpty()) {
             throw new UnsupportedVersionPairException(
                     "Unable to detect backend protocol for " + backendConfig.name() + " at " + backendConfig.address() + ".",
@@ -800,7 +823,7 @@ public final class BackendConnector {
     }
 
     private static void sendMessage(ProxyConnection connection, String message) {
-        if (!connection.client().isConnected()) {
+        if (!connection.clientSession().isConnected()) {
             return;
         }
         TextPacket packet = new TextPacket();
@@ -809,7 +832,7 @@ public final class BackendConnector {
         packet.setSourceName("");
         packet.setMessage(message);
         packet.setXuid("");
-        connection.client().sendPacket(packet);
+        connection.clientSession().sendPacket(packet);
     }
 
     private record BackendProtocol(int protocolVersion, String minecraftVersion) {
