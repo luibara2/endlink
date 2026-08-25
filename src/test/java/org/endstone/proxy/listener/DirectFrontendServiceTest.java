@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -97,6 +98,29 @@ final class DirectFrontendServiceTest {
         assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
         assertEquals(0, players.size());
         assertEquals(2, rosterChanges.get());
+    }
+
+    @Test
+    void claimedPlatformIsOneTheBackendStillRecognises() {
+        // A retired BuildPlatform ordinal does not degrade to an unknown value the backend ignores.
+        // It fails the whole ConnectionRequest schema, and the backend answers "Connection Request
+        // invalid. readNoHeader failed! packetId: 1" and then stops advancing the login - which
+        // reads as a malformed packet and cost a long hunt to trace back to one number. Verified
+        // live against BDS 1.26.44: 0, 5, 6, 7, 10 and 14 are all refused outright.
+        Set<Integer> retired = Set.of(0, 5, 6, 7, 10, 14);
+        service = service(new ConnectedPlayerRegistry(2), new AtomicInteger());
+        FrontendAcceptor acceptor = service.register(descriptor());
+
+        FrontendOpenResult.Accepted accepted = assertInstanceOf(
+                FrontendOpenResult.Accepted.class,
+                acceptor.open(request(ACCOUNT_ID), new RecordingTransport())
+        );
+        DirectFrontendSession session = assertInstanceOf(DirectFrontendSession.class, accepted.connection());
+
+        Object deviceOs = session.proxyConnection().clientLogin().skinData().get("DeviceOS");
+        assertInstanceOf(Integer.class, deviceOs);
+        assertFalse(retired.contains(deviceOs), "DeviceOS " + deviceOs + " is refused by 1.26.44 backends");
+        assertEquals(8, deviceOs, "a direct frontend claims Win32, what a desktop client sends");
     }
 
     @Test

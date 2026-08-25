@@ -22,6 +22,15 @@ import java.util.Base64;
  * default, and the skin is generated rather than taken from any client or asset.
  */
 final class FrontendClientData {
+    /**
+     * {@code BuildPlatform::Win32}, the platform a direct frontend claims to be.
+     *
+     * <p>A direct frontend is not running a Bedrock client at all, so no value here is true; what
+     * matters is that the backend still recognises it. Win32 is the desktop platform current
+     * releases ship, and it is what a real 1.26.44 client on a PC sends.
+     */
+    private static final int DEVICE_OS_WIN32 = 8;
+
     /** Classic Bedrock skin dimensions. Four bytes per pixel, straight RGBA. */
     private static final int SKIN_WIDTH = 64;
     private static final int SKIN_HEIGHT = 64;
@@ -46,7 +55,14 @@ final class FrontendClientData {
         JSONObject data = new JSONObject();
 
         // Identity and device. Derived from the authenticated account so they stay stable per player.
-        data.put("DeviceOS", 7);
+        // DeviceOS is a BuildPlatform ordinal and the backend reads it through a schema that only
+        // knows the platforms still shipping. A retired one - 0 Unknown, 5 GearVR, 6 Hololens,
+        // 7 Win10, 10 TVOS, 14 WindowsPhone - is not an unknown field the reader skips: it fails the
+        // whole ConnectionRequest, and the backend answers "Connection Request invalid. readNoHeader
+        // failed! packetId: 1" and stops advancing the login, which looks exactly like a malformed
+        // packet rather than a rejected value. Win32 is what a desktop client on a current release
+        // actually sends. See DEVICE_OS_WIN32.
+        data.put("DeviceOS", DEVICE_OS_WIN32);
         data.put("DeviceModel", "Endlink direct frontend " + descriptor.id());
         data.put("DeviceId", identity.deviceId().toString());
         data.put("ClientRandomId", identity.clientRandomId());
