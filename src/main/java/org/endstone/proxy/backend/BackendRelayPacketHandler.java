@@ -64,6 +64,9 @@ import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetCommandsEnabledPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
+import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityMotionPacket;
@@ -2930,6 +2933,37 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 }
                 System.out.println(line + ".");
             }
+        } else if (packet instanceof InventoryContentPacket content) {
+            // The stack network id is the field an item-stack request is validated on, and it is
+            // the one field no other trace shows. A request refused with FailedToValidateSrcSlot is
+            // a request whose id disagreed with the server's, and there is no way to see that
+            // without both sides of it.
+            StringBuilder line = new StringBuilder("  InventoryContent container=")
+                    .append(content.getContainerId())
+                    .append(" items=").append(content.getContents().size());
+            for (int slot = 0; slot < content.getContents().size(); slot++) {
+                ItemData item = content.getContents().get(slot);
+                if (item == null || item.isNull() || item.getCount() <= 0) {
+                    continue;
+                }
+                line.append("\n    [").append(slot).append("] ")
+                        .append(item.getDefinition() == null ? "?" : item.getDefinition().getIdentifier())
+                        .append(" x").append(item.getCount())
+                        .append(" netId=").append(item.getNetId())
+                        .append(" usingNetId=").append(item.isUsingNetId());
+            }
+            System.out.println(line + ".");
+        } else if (packet instanceof InventorySlotPacket slotPacket) {
+            ItemData item = slotPacket.getItem();
+            System.out.printf(
+                    "  InventorySlot container=%d slot=%d item=%s netId=%d usingNetId=%s.%n",
+                    slotPacket.getContainerId(),
+                    slotPacket.getSlot(),
+                    item == null || item.getDefinition() == null
+                            ? "null" : item.getDefinition().getIdentifier() + "x" + item.getCount(),
+                    item == null ? 0 : item.getNetId(),
+                    item != null && item.isUsingNetId()
+            );
         } else if (packet instanceof SetPlayerInventoryOptionsPacket inventoryOptions) {
             System.out.printf(
                     "  SetPlayerInventoryOptions left=%s right=%s filtering=%s layout=%s craftingLayout=%s.%n",

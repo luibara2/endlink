@@ -24,6 +24,8 @@ import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.RecipeItemStackRequestAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.SwapAction;
 import org.cloudburstmc.protocol.bedrock.data.inventory.itemstack.request.action.TransferItemStackRequestAction;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryActionData;
 import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.ItemUseTransaction;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MovePlayerPacket;
@@ -733,7 +735,9 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             return;
         }
         System.out.printf(
-                "Movement +%dms tick=%d%s pos=%s delta=%s rotation=(%s,%s) input=%s inputMode=%s playMode=%s.%n",
+                "Movement +%dms tick=%d%s pos=%s delta=%s rotation=(%s,%s,%s) input=%s inputMode=%s"
+                        + " playMode=%s motion=%s analog=%s raw=%s interact=%s camera=%s model=%s"
+                        + " vehicle=%d.%n",
                 now,
                 authInput.getTick(),
                 tickWentBackwards ? " TICK-WENT-BACKWARDS(prev=" + lastLoggedInputTick + ")" : "",
@@ -741,9 +745,17 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 authInput.getDelta(),
                 authInput.getRotation() == null ? "?" : authInput.getRotation().getX(),
                 authInput.getRotation() == null ? "?" : authInput.getRotation().getY(),
+                authInput.getRotation() == null ? "?" : authInput.getRotation().getZ(),
                 inputData,
                 authInput.getInputMode(),
-                authInput.getPlayMode()
+                authInput.getPlayMode(),
+                authInput.getMotion(),
+                authInput.getAnalogMoveVector(),
+                authInput.getRawMoveVector(),
+                authInput.getInteractRotation(),
+                authInput.getCameraOrientation(),
+                authInput.getInputInteractionModel(),
+                authInput.getPredictedVehicle()
         );
         lastLoggedInputData = java.util.EnumSet.copyOf(inputData.isEmpty()
                 ? java.util.EnumSet.noneOf(PlayerAuthInputData.class)
@@ -778,18 +790,62 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 logItemStackRequest(request);
             }
         } else if (packet instanceof InventoryTransactionPacket transaction) {
+            // The item is printed short. Its full form drags a hub item's whole display tag - four
+            // lines of lore - through the middle of the line that is being read, and what a
+            // translation has to reproduce is the identifier, the count and the net id.
             System.out.printf(
-                    "  InventoryTransaction type=%s actionType=%d runtimeEntityId=%d block=%s face=%d hotbar=%d item=%s blockDef=%s actions=%d legacyRequest=%d.%n",
+                    "  InventoryTransaction type=%s actionType=%d runtimeEntityId=%d block=%s face=%d"
+                            + " hotbar=%d item=%s blockDef=%s player=%s click=%s head=%s trigger=%s"
+                            + " prediction=%s cooldown=%d legacySlots=%d legacyRequest=%d actions=%d.%n",
                     transaction.getTransactionType(),
                     transaction.getActionType(),
                     transaction.getRuntimeEntityId(),
                     transaction.getBlockPosition(),
                     transaction.getBlockFace(),
                     transaction.getHotbarSlot(),
-                    transaction.getItemInHand(),
+                    describeItem(transaction.getItemInHand()),
                     transaction.getBlockDefinition(),
-                    transaction.getActions().size(),
-                    transaction.getLegacyRequestId()
+                    transaction.getPlayerPosition(),
+                    transaction.getClickPosition(),
+                    transaction.getHeadPosition(),
+                    transaction.getTriggerType(),
+                    transaction.getClientInteractPrediction(),
+                    transaction.getClientCooldownState(),
+                    transaction.getLegacySlots().size(),
+                    transaction.getLegacyRequestId(),
+                    transaction.getActions().size()
+            );
+            // A drop, and every other legacy transaction, says nothing in its own fields: the whole
+            // of what the client asked for is in the action list, and a count alone cannot be
+            // imitated.
+            for (InventoryActionData action : transaction.getActions()) {
+                System.out.printf(
+                        "    action source=%s container=%d flag=%s slot=%d from=%s to=%s netId=%d.%n",
+                        action.getSource() == null ? "null" : action.getSource().getType(),
+                        action.getSource() == null ? -1 : action.getSource().getContainerId(),
+                        action.getSource() == null ? "null" : action.getSource().getFlag(),
+                        action.getSlot(),
+                        describeItem(action.getFromItem()),
+                        describeItem(action.getToItem()),
+                        action.getStackNetworkId()
+                );
+            }
+        } else if (packet instanceof AnimatePacket animate) {
+            // Java's swing becomes this, and the arm it names is the whole of what it carries.
+            System.out.printf(
+                    "  Animate action=%s runtimeEntityId=%d rowingTime=%s.%n",
+                    animate.getAction(),
+                    animate.getRuntimeEntityId(),
+                    animate.getRowingTime()
+            );
+        } else if (packet instanceof MobEquipmentPacket equipment) {
+            System.out.printf(
+                    "  MobEquipment container=%d slot=%d hotbar=%d item=%s runtimeEntityId=%d.%n",
+                    equipment.getContainerId(),
+                    equipment.getInventorySlot(),
+                    equipment.getHotbarSlot(),
+                    describeItem(equipment.getItem()),
+                    equipment.getRuntimeEntityId()
             );
         } else if (packet instanceof PlayerActionPacket action) {
             System.out.printf(
@@ -1048,6 +1104,28 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         return slot.getContainer() + "[" + slot.getSlot() + "] netId=" + slot.getStackNetworkId();
     }
 
+    /**
+     * One item in the three fields a translation has to reproduce.
+     *
+     * <p>{@code ItemData.toString()} carries the item's whole NBT, and a hub item's display tag is
+     * four lines of lore, so a trace of a two-action drop becomes a page of someone else's text with
+     * the slot numbers buried in it. What is actually being read is the identifier, the count and
+     * the stack network id.</p>
+     */
+    private static String describeItem(ItemData item) {
+        if (item == null) {
+            return "null";
+        }
+        if (item.isNull() || item.getCount() <= 0) {
+            return "empty";
+        }
+        String identifier = item.getDefinition() == null ? "?" : item.getDefinition().getIdentifier();
+        return identifier + "x" + item.getCount()
+                + (item.getDamage() == 0 ? "" : " damage=" + item.getDamage())
+                + " netId=" + item.getNetId()
+                + (item.getTag() == null ? "" : " tagged");
+    }
+
     private static String describeItemUse(ItemUseTransaction transaction) {
         if (transaction == null) {
             return "null";
@@ -1056,7 +1134,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                 + " block=" + transaction.getBlockPosition()
                 + " face=" + transaction.getBlockFace()
                 + " hotbar=" + transaction.getHotbarSlot()
-                + " item=" + transaction.getItemInHand()
+                + " item=" + describeItem(transaction.getItemInHand())
                 + " blockDef=" + transaction.getBlockDefinition()
                 + " trigger=" + transaction.getTriggerType()
                 + " prediction=" + transaction.getClientInteractPrediction()
