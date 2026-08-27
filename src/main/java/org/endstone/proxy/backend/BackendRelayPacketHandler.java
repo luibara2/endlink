@@ -66,6 +66,8 @@ import org.cloudburstmc.protocol.bedrock.packet.SetCommandsEnabledPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
 import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
+import org.cloudburstmc.protocol.bedrock.data.inventory.transaction.InventoryActionData;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryTransactionPacket;
 import org.cloudburstmc.protocol.bedrock.packet.InventorySlotPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
@@ -2953,6 +2955,27 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                         .append(" usingNetId=").append(item.isUsingNetId());
             }
             System.out.println(line + ".");
+        } else if (packet instanceof InventoryTransactionPacket transaction) {
+            // A backend changes a player's inventory through more than the two container packets,
+            // and this is the one nothing was reading. Its actions are where a server-side change
+            // to a slot arrives when it is not a content or slot packet.
+            StringBuilder line = new StringBuilder("  InventoryTransaction(clientbound) type=")
+                    .append(transaction.getTransactionType())
+                    .append(" actionType=").append(transaction.getActionType())
+                    .append(" hotbar=").append(transaction.getHotbarSlot())
+                    .append(" legacyRequest=").append(transaction.getLegacyRequestId())
+                    .append(" legacySlots=").append(transaction.getLegacySlots().size())
+                    .append(" actions=").append(transaction.getActions().size());
+            for (InventoryActionData action : transaction.getActions()) {
+                line.append("\n    source=")
+                        .append(action.getSource() == null ? "null" : action.getSource().getType())
+                        .append(" container=")
+                        .append(action.getSource() == null ? -1 : action.getSource().getContainerId())
+                        .append(" slot=").append(action.getSlot())
+                        .append(" from=").append(describeTracedItem(action.getFromItem()))
+                        .append(" to=").append(describeTracedItem(action.getToItem()));
+            }
+            System.out.println(line + ".");
         } else if (packet instanceof InventorySlotPacket slotPacket) {
             ItemData item = slotPacket.getItem();
             System.out.printf(
@@ -3020,6 +3043,18 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                     attributes.getTick()
             );
         }
+    }
+
+    /** One item in the three fields that matter, without dragging its whole NBT through the line. */
+    private static String describeTracedItem(ItemData item) {
+        if (item == null) {
+            return "null";
+        }
+        if (item.isNull() || item.getCount() <= 0) {
+            return "empty";
+        }
+        return (item.getDefinition() == null ? "?" : item.getDefinition().getIdentifier())
+                + "x" + item.getCount() + " netId=" + item.getNetId();
     }
 
     private static String preview(ByteBuf data, int maxBytes) {
