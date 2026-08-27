@@ -1101,7 +1101,13 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         if (slot == null) {
             return "null";
         }
-        return slot.getContainer() + "[" + slot.getSlot() + "] netId=" + slot.getStackNetworkId();
+        // The dynamic container id is part of the name and is optional on the wire: absent and
+        // present-as-zero are different bytes, and a server that cannot find the container they
+        // name rejects the request with the same word it uses for a stale stack id. It is printed
+        // because a trace without it cannot tell those two apart.
+        Object dynamicId = slot.getContainerName() == null ? "?" : slot.getContainerName().getDynamicId();
+        return slot.getContainer() + "[" + slot.getSlot() + "] netId=" + slot.getStackNetworkId()
+                + " dynamicId=" + dynamicId;
     }
 
     /**
