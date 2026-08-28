@@ -329,7 +329,8 @@ public final class BedrockProxyListener {
         }
         console.start();
         System.out.printf(
-                "Endlink listening on %s:%d as '%s' for Bedrock %s (protocol %d), backend protocol %s. Backend placeholder: %s %s.%n",
+                "Endlink %s listening on %s:%d as '%s' for Bedrock %s (protocol %d), backend protocol %s. Backend placeholder: %s %s.%n",
+                org.endstone.proxy.ProxyVersion.version(),
                 listen.getHostString(),
                 listen.getPort(),
                 config.motd(),

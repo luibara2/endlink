@@ -25,6 +25,9 @@ public final class Endlink {
     public static void main(String[] args) throws Exception {
         Path configPath = args.length > 0 ? Path.of(args[0]) : Path.of("config.properties");
         ProxyLogFile.install(configPath);
+        // First line after the log header, and before anything that can fail. A startup that dies on
+        // a bad config still says which build died, which is the question a report starts from.
+        System.out.printf("%s starting.%n", ProxyVersion.describe());
         ProxyConfig config = ProxyConfig.loadOrCreate(configPath);
         Path configDirectory = configPath.toAbsolutePath().getParent();
         // Runtime grants live beside the config they extend, so a deployment copies one directory.
