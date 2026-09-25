@@ -254,29 +254,37 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     packet.getStatus(),
                     backendName
             );
-            warnedPreHandshakeDisconnect = true;
-            backend.setDisconnectClientOnClose(false);
-            pendingJoinRegistry.removeIfPending(pendingJoin);
-            pendingJoin = null;
-            connection.detachBackend(backend);
-            // The failure callback may immediately start the next candidate. Stop this handler
-            // before that callback and keep the old session alive just long enough that its close
-            // cannot race the next candidate's lifecycle bookkeeping.
-            backend.discardInboundPackets();
-            IllegalStateException failure = new IllegalStateException(
-                    "Backend " + backendName + " rejected the login: " + packet.getStatus());
-            try {
-                if (joinFailover == null
-                        || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage())) {
-                    activation.onFailure(backend, failure);
-                }
-            } finally {
-                if (backend.isConnected()) {
-                    backend.disconnect("Login rejected");
-                }
-            }
+            rejectLogin(String.valueOf(packet.getStatus()));
         }
         return PacketSignal.HANDLED;
+    }
+
+    /**
+     * Fails this attempt now and closes the backend connection behind it, instead of leaving a
+     * session the backend has already refused open until RakNet times it out.
+     */
+    private void rejectLogin(String cause) {
+        warnedPreHandshakeDisconnect = true;
+        backend.setDisconnectClientOnClose(false);
+        pendingJoinRegistry.removeIfPending(pendingJoin);
+        pendingJoin = null;
+        connection.detachBackend(backend);
+        // The failure callback may immediately start the next candidate. Stop this handler
+        // before that callback and keep the old session alive just long enough that its close
+        // cannot race the next candidate's lifecycle bookkeeping.
+        backend.discardInboundPackets();
+        IllegalStateException failure = new IllegalStateException(
+                "Backend " + backendName + " rejected the login: " + cause);
+        try {
+            if (joinFailover == null
+                    || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage())) {
+                activation.onFailure(backend, failure);
+            }
+        } finally {
+            if (backend.isConnected()) {
+                backend.disconnect("Login rejected");
+            }
+        }
     }
 
     /**
@@ -298,7 +306,19 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                 packet.getFilteredMessage()
         );
         warnPreHandshakeDisconnect(packet);
+        // The backend has refused this login and is about to drop the connection. Failing now moves
+        // the player on at once rather than after RakNet's 10s timeout, and closing it ourselves means
+        // the proxy never holds a connection the backend has already given up on.
+        rejectLogin(disconnectCause(packet));
         return PacketSignal.HANDLED;
+    }
+
+    private static String disconnectCause(DisconnectPacket packet) {
+        String kickMessage = packet.getKickMessage();
+        if (kickMessage != null && !kickMessage.isBlank()) {
+            return kickMessage;
+        }
+        return String.valueOf(packet.getReason());
     }
 
     @Override
