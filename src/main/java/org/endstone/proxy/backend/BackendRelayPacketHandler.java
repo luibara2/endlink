@@ -103,6 +103,7 @@ import org.endstone.proxy.codec.CodecDefinitionState;
 import org.endstone.proxy.config.BackendConfig;
 import org.endstone.proxy.diagnostics.PacketViolation;
 import org.endstone.proxy.diagnostics.ProtocolFault;
+import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.endstone.proxy.protocol.CanonicalProtocol;
 import org.endstone.proxy.protocol.ModernClientTo2169Translator;
 import org.endstone.proxy.protocol.block.BlockJoinSeams;
@@ -563,6 +564,41 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         }
     }
 
+    /**
+     * Writes one packet a backend sent to a file, as the newest codec encodes it, when the
+     * matching {@code -D} names a path.
+     *
+     * <p>For lifting a vanilla content registry out of a real server and into something that has
+     * no world of its own. Gatebound needs the jigsaw structure rules verbatim or a 1.26.50 client
+     * will not join it, and those rules are an object graph rather than a tag: capturing the
+     * encoded bytes and decoding them back through the same serializer cannot drift, where a
+     * field-by-field copy has to be kept in step with every release by hand.
+     *
+     * <p>Off unless asked for, one file per join, and never in anyone's way:
+     * {@code -Dcapture.dumpJigsaw=/tmp/jigsaw.bin}.
+     */
+    private static void dumpEncoded(String property, BedrockPacket packet,
+                                    Class<? extends BedrockPacket> type) {
+        String path = System.getProperty(property, "");
+        if (path.isEmpty() || !type.isInstance(packet)) {
+            return;
+        }
+        ByteBuf buffer = Unpooled.buffer();
+        try {
+            BedrockCodec codec = CanonicalProtocol.newest().codec();
+            codec.tryEncode(codec.createHelper(), buffer, packet);
+            byte[] bytes = new byte[buffer.readableBytes()];
+            buffer.getBytes(buffer.readerIndex(), bytes);
+            java.nio.file.Files.write(java.nio.file.Path.of(path), bytes);
+            System.out.printf("Capture: wrote %s (%d bytes) to %s.%n",
+                    type.getSimpleName(), bytes.length, path);
+        } catch (Exception failure) {
+            System.out.printf("Capture: %s dump failed: %s.%n", type.getSimpleName(), failure);
+        } finally {
+            buffer.release();
+        }
+    }
+
     @Override
     public PacketSignal handlePacket(BedrockPacket packet) {
         boolean pendingStartGame = packet instanceof StartGamePacket && backend == connection.pendingBackend();
@@ -599,6 +635,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (isSuppressedForDiagnostics(packet)) {
             return PacketSignal.HANDLED;
         }
+        dumpEncoded("capture.dumpJigsaw", packet, org.cloudburstmc.protocol.bedrock.packet.JigsawStructureDataPacket.class);
         neuterForDiagnostics(packet);
         // Must come before anything that could forward the packet: a backend's disconnect reaching
         // the client is an immediate kick with no way back, so failover has to claim it first.
