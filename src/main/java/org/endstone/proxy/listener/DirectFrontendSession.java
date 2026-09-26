@@ -29,8 +29,12 @@ import java.util.function.Consumer;
 final class DirectFrontendSession implements ProxyClientSession, FrontendConnection {
     private static final int DEFAULT_MAX_PENDING_INBOUND =
             Math.max(32, Integer.getInteger("proxy.frontend.maxPendingInboundPackets", 256));
+    // A backend switch replays up to ProxyConnection's 8192 deferred world-state packets in one pass
+    // on the executor that drains this queue, so none drain until the replay ends; a whole-chunk
+    // backend streaming beside it (PowerNukkitX) overflowed 512 on every switch. This leaves room
+    // for a full replay plus the live stream, and matches the translation queue a frontend keeps.
     private static final int DEFAULT_MAX_PENDING_OUTBOUND =
-            Math.max(32, Integer.getInteger("proxy.frontend.maxPendingOutboundPackets", 512));
+            Math.max(32, Integer.getInteger("proxy.frontend.maxPendingOutboundPackets", 16_384));
 
     private final FrontendDescriptor descriptor;
     private final FrontendOpenRequest request;
