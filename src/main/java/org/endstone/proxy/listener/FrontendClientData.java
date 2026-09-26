@@ -116,6 +116,13 @@ final class FrontendClientData {
         data.put("MemoryTier", 4);
         data.put("FilterProfanity", false);
         data.put("IsEditorMode", false);
+        // What a current client says about the editor instead of IsEditorMode, and what a stricter
+        // backend requires: PowerNukkitX reads both as mandatory and, finding either missing,
+        // throws the whole client data away - which it reports as disconnectionScreen.invalidSkin,
+        // however valid the skin. BDS never looked, which is how a direct frontend joined every
+        // BDS backend and no PowerNukkitX one. A player who is not in the editor sends false and 0.
+        data.put("ClientIsEditorCapable", false);
+        data.put("ClientEditorConnectionIntent", 0);
         // The frontend translates chunks itself, so the backend must send real chunk data.
         data.put("CompatibleWithClientSideChunkGen", false);
 
