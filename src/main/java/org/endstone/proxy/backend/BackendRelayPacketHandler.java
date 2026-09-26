@@ -106,6 +106,7 @@ import org.endstone.proxy.diagnostics.PacketViolation;
 import org.endstone.proxy.diagnostics.ProtocolFault;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.endstone.proxy.protocol.CanonicalProtocol;
+import org.endstone.proxy.listener.FrontendSkinTrust;
 import org.endstone.proxy.protocol.ModernClientTo2169Translator;
 import org.endstone.proxy.protocol.block.BlockJoinSeams;
 import org.endstone.proxy.protocol.block.BlockStateTranslation;
@@ -3619,6 +3620,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             // nametag to an id it does not recognise after a backend switch.
             for (PlayerListPacket.Entry entry : playerList.getEntries()) {
                 entry.setEntityId(toClientUnique(entry.getEntityId()));
+                // A direct frontend's player in the skin the proxy supplied for them is drawn; the
+                // backend cannot vouch for it in offline mode, and the client hides it otherwise.
+                entry.setSkin(FrontendSkinTrust.vouch(
+                        entry.getName() == null ? null : entry.getName().toString(), entry.getSkin()));
             }
         } else if (packet instanceof NetworkChunkPublisherUpdatePacket publisherUpdate) {
             normalizeJoinPublisherPosition(publisherUpdate);

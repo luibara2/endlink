@@ -2,6 +2,7 @@ package org.endstone.proxy.listener;
 
 import org.endstone.proxy.frontend.FrontendDescriptor;
 import org.endstone.proxy.frontend.FrontendOpenRequest;
+import org.endstone.proxy.frontend.FrontendSkin;
 import org.jose4j.json.internal.json_simple.JSONArray;
 import org.jose4j.json.internal.json_simple.JSONObject;
 
@@ -40,6 +41,9 @@ final class FrontendClientData {
 
     private static final String SKIN_RESOURCE_PATCH = base64(
             "{\"geometry\":{\"default\":\"geometry.humanoid.custom\"}}");
+    /** The same, with three-pixel arms: what a slim Java skin is drawn with. */
+    private static final String SLIM_RESOURCE_PATCH = base64(
+            "{\"geometry\":{\"default\":\"geometry.humanoid.customSlim\"}}");
     private static final String SKIN_GEOMETRY_DATA = base64("{}");
     private static final String SKIN_GEOMETRY_ENGINE_VERSION = base64("1.14.0");
 
@@ -80,18 +84,24 @@ final class FrontendClientData {
         data.put("GameVersion", descriptor.canonicalProtocol().newestRelease());
         data.put("ServerAddress", request.virtualHost());
 
-        // Skin. The backend rejects a login without a coherent skin block.
-        data.put("SkinId", "endlink-" + descriptor.id() + "-" + identity.deviceId());
-        data.put("SkinData", SKIN_DATA);
-        data.put("SkinImageWidth", SKIN_WIDTH);
-        data.put("SkinImageHeight", SKIN_HEIGHT);
-        data.put("SkinResourcePatch", SKIN_RESOURCE_PATCH);
-        data.put("SkinGeometryData", SKIN_GEOMETRY_DATA);
+        // Skin. The backend rejects a login without a coherent skin block. A frontend that knows what
+        // its player looks like says so; everyone else gets the generated one.
+        FrontendSkin skin = request.skin();
+        data.put("SkinId", "endlink-" + descriptor.id() + "-" + identity.deviceId()
+                + (skin == null ? "" : "-" + Integer.toHexString(skin.hashCode())));
+        data.put("SkinData", skin == null ? SKIN_DATA : Base64.getEncoder().encodeToString(skin.rgba()));
+        data.put("SkinImageWidth", skin == null ? SKIN_WIDTH : skin.width());
+        data.put("SkinImageHeight", skin == null ? SKIN_HEIGHT : skin.height());
+        data.put("SkinResourcePatch", skin != null && skin.slim() ? SLIM_RESOURCE_PATCH : SKIN_RESOURCE_PATCH);
+        // A classic skin names the built-in humanoid geometry in its patch and carries no geometry of
+        // its own: "{}" is a custom geometry with nothing in it, which a client fails to build and
+        // draws a default skin in its place.
+        data.put("SkinGeometryData", skin == null ? SKIN_GEOMETRY_DATA : "");
         data.put("SkinGeometryDataEngineVersion", SKIN_GEOMETRY_ENGINE_VERSION);
         data.put("SkinAnimationData", "");
         data.put("AnimatedImageData", new JSONArray());
         data.put("SkinColor", "#0");
-        data.put("ArmSize", "wide");
+        data.put("ArmSize", skin != null && skin.slim() ? "slim" : "wide");
         data.put("PersonaSkin", false);
         data.put("PersonaPieces", new JSONArray());
         data.put("PieceTintColors", new JSONArray());

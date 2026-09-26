@@ -282,6 +282,11 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                         backendPackCache
                 );
                 session.setProxyConnection(connection);
+                if (request.skin() != null) {
+                    // Registered before the backend can list the player, so the first list it sends
+                    // already carries a skin Bedrock clients draw.
+                    FrontendSkinTrust.register(identity.displayName(), request.skin().rgba());
+                }
 
                 ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
                 if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_IDENTITY
@@ -378,6 +383,8 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                         connection.clientAddress(),
                         connection.backendName()
                 );
+                // Last: nothing a leave has to announce waits on it.
+                FrontendSkinTrust.unregister(connection.clientLogin().authData().displayName());
             }
         }
 
