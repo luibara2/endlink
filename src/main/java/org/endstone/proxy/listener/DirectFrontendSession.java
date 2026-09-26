@@ -163,9 +163,11 @@ final class DirectFrontendSession implements ProxyClientSession, FrontendConnect
     }
 
     private void dispatchInbound(BedrockPacketHandler handler, BedrockPacket packet) {
+        Throwable failure = null;
         try {
             handler.handlePacket(packet);
         } catch (Throwable throwable) {
+            failure = throwable;
             System.err.printf(
                     "Direct frontend %s failed to handle %s from %s: %s.%n",
                     descriptor.id(),
@@ -173,9 +175,13 @@ final class DirectFrontendSession implements ProxyClientSession, FrontendConnect
                     request.clientAddress(),
                     throwable
             );
-            disconnect("Unable to handle a frontend packet");
         } finally {
             ReferenceCountUtil.safeRelease(packet);
+        }
+        if (failure != null) {
+            // After the release, so a frontend told the session closed never finds the packet that
+            // closed it still held.
+            disconnect("Unable to handle a frontend packet");
         }
     }
 
