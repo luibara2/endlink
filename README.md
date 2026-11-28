@@ -182,6 +182,13 @@ unchanged on that leg: EndlinkGuard's HMAC verification against `/verify`, the p
 and XUID, `/server` switches, failover, disconnect reasons, connect timeouts
 (`switch.connectTimeoutMillis` bounds the whole signaling and WebRTC handshake) and permission sync.
 
+Two things behave differently in practice. A NetherNet backend that dies without a word is noticed
+when WebRTC's connectivity check expires, about 25 to 30 seconds, rather than after RakNet's shorter
+session timeout; failover starts then. And PowerNukkitX says goodbye on shutdown with a written
+"Server closed" message, which `failover.onBackendKick=auto` reads as a deliberate kick and passes
+through to the player instead of failing them over. Set `failover.onBackendKick=failover` if a
+PowerNukkitX restart should move its players rather than disconnect them.
+
 **Network isolation for a NetherNet backend** covers two ports, not one: the TCP signaling port and
 the UDP media port (`network-settings.nethernet.udpPort` on PowerNukkitX; with `0` it shares the
 server port while query is off). Allow both from the proxy only. EndlinkGuard's `allowed_proxy_ips`
