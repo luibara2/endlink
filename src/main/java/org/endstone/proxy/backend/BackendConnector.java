@@ -664,6 +664,9 @@ public final class BackendConnector {
 
         BackendSession backend = createdSession.get();
         if (backend == null) {
+            backend = future.channel().eventLoop().submit(createdSession::get).syncUninterruptibly().getNow();
+        }
+        if (backend == null) {
             throw new IllegalStateException("Connected to backend " + backendConfig.address() + " without creating a Bedrock session");
         }
         if (!connection.isTrackedBackend(backend)) {
