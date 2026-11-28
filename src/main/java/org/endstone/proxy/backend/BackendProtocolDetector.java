@@ -58,7 +58,25 @@ public final class BackendProtocolDetector {
         throw new IOException("Backend did not return a Bedrock pong: " + address);
     }
 
+    public boolean answers(InetSocketAddress address) {
+        for (int attempt = 0; attempt < attempts; attempt++) {
+            try {
+                byte[] response = exchange(address);
+                if (isPong(response, response.length)) {
+                    return true;
+                }
+            } catch (IOException ignored) {
+            }
+        }
+        return false;
+    }
+
     private Optional<BedrockPong> ping(InetSocketAddress address) throws IOException {
+        byte[] response = exchange(address);
+        return parse(response, response.length);
+    }
+
+    private byte[] exchange(InetSocketAddress address) throws IOException {
         byte[] request = request();
         try (DatagramSocket socket = new DatagramSocket()) {
             socket.setSoTimeout(timeoutMillis);
@@ -67,8 +85,21 @@ public final class BackendProtocolDetector {
             byte[] response = new byte[4096];
             DatagramPacket packet = new DatagramPacket(response, response.length);
             socket.receive(packet);
-            return parse(response, packet.getLength());
+            return java.util.Arrays.copyOf(response, packet.getLength());
         }
+    }
+
+    static boolean isPong(byte[] response, int length) {
+        if (length < 1 + Long.BYTES + Long.BYTES + RAKNET_MAGIC.length || response[0] != UNCONNECTED_PONG) {
+            return false;
+        }
+        int magicOffset = 1 + Long.BYTES + Long.BYTES;
+        for (int i = 0; i < RAKNET_MAGIC.length; i++) {
+            if (response[magicOffset + i] != RAKNET_MAGIC[i]) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static byte[] request() {
@@ -82,19 +113,11 @@ public final class BackendProtocolDetector {
     }
 
     private static Optional<BedrockPong> parse(byte[] response, int length) {
-        if (length < 1 + Long.BYTES + Long.BYTES + RAKNET_MAGIC.length + Short.BYTES
-                || response[0] != UNCONNECTED_PONG) {
+        if (!isPong(response, length) || length < 1 + Long.BYTES + Long.BYTES + RAKNET_MAGIC.length + Short.BYTES) {
             return Optional.empty();
         }
 
-        int magicOffset = 1 + Long.BYTES + Long.BYTES;
-        for (int i = 0; i < RAKNET_MAGIC.length; i++) {
-            if (response[magicOffset + i] != RAKNET_MAGIC[i]) {
-                return Optional.empty();
-            }
-        }
-
-        int lengthOffset = magicOffset + RAKNET_MAGIC.length;
+        int lengthOffset = 1 + Long.BYTES + Long.BYTES + RAKNET_MAGIC.length;
         int pongLength = Short.toUnsignedInt(ByteBuffer.wrap(response, lengthOffset, Short.BYTES)
                 .order(ByteOrder.BIG_ENDIAN)
                 .getShort());
