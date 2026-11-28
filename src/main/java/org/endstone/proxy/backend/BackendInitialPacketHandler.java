@@ -1,6 +1,7 @@
 package org.endstone.proxy.backend;
 
 import org.cloudburstmc.protocol.bedrock.data.PacketCompressionAlgorithm;
+import org.cloudburstmc.protocol.bedrock.netty.initializer.BedrockChannelInitializer;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
 import org.cloudburstmc.protocol.bedrock.packet.ClientToServerHandshakePacket;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
@@ -241,6 +242,16 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     packet.getStatus()
             );
         }
+        if (packet.getStatus() == PlayStatusPacket.Status.LOGIN_SUCCESS && !transportUsesBedrockEncryption()) {
+            if (!connection.isTrackedBackend(backend)) {
+                connection.abandonBackend(backend, "Client disconnected before backend login completed");
+                return PacketSignal.HANDLED;
+            }
+            if (!startRelay(null)) {
+                return PacketSignal.HANDLED;
+            }
+            return backend.getPacketHandler().handlePacket(packet);
+        }
         if (isLoginFailure(packet.getStatus())) {
             // The backend has already said no. Left alone the session simply goes quiet and we wait
             // out RakNet's 10s timeout before noticing — twice over, with two attempts per backend,
@@ -327,20 +338,37 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             connection.abandonBackend(backend, "Client disconnected before backend handshake");
             return PacketSignal.HANDLED;
         }
+        SecretKey key;
         try {
             JsonWebSignature signature = new JsonWebSignature();
             signature.setCompactSerialization(packet.getJwt());
             JSONObject saltJwt = new JSONObject(JsonUtil.parseJson(signature.getUnverifiedPayload()));
             String x5u = signature.getHeader(HeaderParameterNames.X509_URL);
             ECPublicKey serverKey = BedrockCrypto.parseKey(x5u);
-            SecretKey key = BedrockCrypto.secretKey(
+            key = BedrockCrypto.secretKey(
                     connection.keyPair().getPrivate(),
                     serverKey,
                     Base64.getDecoder().decode(JsonUtils.childAsType(saltJwt, "salt", String.class))
             );
+        } catch (Exception exception) {
+            connection.abandonBackend(backend, "Backend encryption handshake failed");
+            activation.onFailure(backend, exception);
+            throw new IllegalStateException("Unable to complete backend encryption handshake", exception);
+        }
+        startRelay(key);
+        return PacketSignal.HANDLED;
+    }
 
-            backend.enableEncryption(key);
-            backend.sendPacketImmediately(new ClientToServerHandshakePacket());
+    private boolean transportUsesBedrockEncryption() {
+        return BedrockChannelInitializer.isRakNet(backend.getPeer().getChannel());
+    }
+
+    private boolean startRelay(SecretKey key) {
+        try {
+            if (key != null) {
+                backend.enableEncryption(key);
+                backend.sendPacketImmediately(new ClientToServerHandshakePacket());
+            }
             backend.setPacketHandler(new BackendRelayPacketHandler(
                     connection,
                     backend,
@@ -364,7 +392,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
             activation.onReady(backend);
             if (!connection.isTrackedBackend(backend)) {
                 connection.abandonBackend(backend, "Client disconnected during backend handshake");
-                return PacketSignal.HANDLED;
+                return false;
             }
             connection.clientSession().setPacketHandler(new ClientRelayPacketHandler(
                     connection,
@@ -376,11 +404,12 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     ),
                     commandRouter
             ));
-            System.out.printf("Connected player %s to backend %s.%n",
+            System.out.printf("Connected player %s to backend %s%s.%n",
                     connection.clientLogin().authData().displayName(),
-                    backendName
+                    backendName,
+                    key == null ? " over NetherNet (DTLS, no Bedrock encryption)" : ""
             );
-            return PacketSignal.HANDLED;
+            return true;
         } catch (Exception exception) {
             connection.abandonBackend(backend, "Backend encryption handshake failed");
             activation.onFailure(backend, exception);

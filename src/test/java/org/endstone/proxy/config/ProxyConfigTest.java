@@ -169,6 +169,71 @@ class ProxyConfigTest {
     }
 
     @Test
+    void backendsDialRakNetUnlessTheyNameATransport() {
+        Properties properties = new Properties();
+        properties.setProperty("backend.name", "hub");
+        properties.setProperty("backend.host", "127.0.0.1");
+        properties.setProperty("backend.port", "19141");
+        properties.setProperty("backends", "hub,s5,lobby,old");
+        properties.setProperty("backend.s5.host", "127.0.0.1");
+        properties.setProperty("backend.s5.port", "19152");
+        properties.setProperty("backend.s5.transport", "nethernet");
+        properties.setProperty("backend.lobby.host", "127.0.0.1");
+        properties.setProperty("backend.lobby.port", "19153");
+        properties.setProperty("backend.lobby.transport", " AUTO ");
+        properties.setProperty("backend.old.host", "127.0.0.1");
+        properties.setProperty("backend.old.port", "19154");
+        properties.setProperty("backend.old.transport", "raknet");
+
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        assertEquals(BackendTransport.RAKNET, config.backend().transport());
+        assertEquals(BackendTransport.RAKNET, config.backends().get("hub").transport());
+        assertEquals(BackendTransport.NETHERNET, config.backends().get("s5").transport());
+        assertEquals(BackendTransport.AUTO, config.backends().get("lobby").transport());
+        assertEquals(BackendTransport.RAKNET, config.backends().get("old").transport());
+    }
+
+    @Test
+    void theDefaultBackendTakesItsTransportFromItsName() {
+        Properties properties = new Properties();
+        properties.setProperty("backend.name", "s5");
+        properties.setProperty("backend.host", "127.0.0.1");
+        properties.setProperty("backend.port", "19132");
+        properties.setProperty("backend.s5.transport", "nethernet");
+
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        assertEquals(BackendTransport.NETHERNET, config.backend().transport());
+    }
+
+    @Test
+    void anUnknownTransportIsAConfigError() {
+        Properties properties = new Properties();
+        properties.setProperty("backend.name", "hub");
+        properties.setProperty("backend.hub.transport", "webrtc");
+
+        IllegalArgumentException error = org.junit.jupiter.api.Assertions.assertThrows(
+                IllegalArgumentException.class,
+                () -> ProxyConfig.from(properties, Path.of(".")));
+
+        assertTrue(error.getMessage().contains("raknet, nethernet or auto"), error.getMessage());
+    }
+
+    @Test
+    void theShippedTemplateLeavesEveryBackendOnRakNet() throws Exception {
+        Properties properties = new Properties();
+        try (var input = ProxyConfig.class.getResourceAsStream("/config.example.properties")) {
+            properties.load(input);
+        }
+
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        config.backends().values().forEach(backend ->
+                assertEquals(BackendTransport.RAKNET, backend.transport(), backend.name()));
+    }
+
+    @Test
     void loadsOverrides() {
         Properties properties = new Properties();
         properties.setProperty("listener.host", "127.0.0.1");

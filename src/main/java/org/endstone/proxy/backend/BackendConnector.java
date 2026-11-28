@@ -6,8 +6,11 @@ import io.netty.channel.ChannelFactory;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.nio.NioDatagramChannel;
+import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
+import org.cloudburstmc.netty.channel.nethernet.signaling.PongData;
 import org.cloudburstmc.netty.channel.raknet.RakChannelFactory;
 import org.cloudburstmc.netty.channel.raknet.config.RakChannelOption;
+import org.cloudburstmc.netty.util.nethernet.OperatorIdentity;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.BedrockPong;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
@@ -25,6 +28,7 @@ import org.endstone.proxy.command.ProxyPlayerEnum;
 import org.endstone.proxy.permission.ProxyPermissions;
 import org.endstone.proxy.config.BackendConfig;
 import org.endstone.proxy.config.BackendSwitchConfig;
+import org.endstone.proxy.config.BackendTransport;
 import org.endstone.proxy.config.ForcedHostsConfig;
 import org.endstone.proxy.config.ProxyPolicy;
 import org.endstone.proxy.config.UdpBufferConfig;
@@ -69,6 +73,8 @@ public final class BackendConnector {
     private final CanonicalProtocol backendProtocolOverride;
     private final boolean backendVerificationEnabled;
     private final BackendProtocolDetector backendProtocolDetector;
+    private final NetherNetBackendDialer netherNetDialer;
+    private final BackendTransportResolver transportResolver;
     private final OfflineLoginForge offlineLoginForge;
     private final Function<String, String> verifiedXuidLookup;
     private final ProxyPolicy policy;
@@ -117,6 +123,7 @@ public final class BackendConnector {
                 backendProtocolOverride,
                 backendVerificationEnabled,
                 new BackendProtocolDetector(),
+                new NetherNetBackendDialer(),
                 offlineLoginForge,
                 verifiedXuidLookup,
                 policy,
@@ -139,6 +146,7 @@ public final class BackendConnector {
             CanonicalProtocol backendProtocolOverride,
             boolean backendVerificationEnabled,
             BackendProtocolDetector backendProtocolDetector,
+            NetherNetBackendDialer netherNetDialer,
             OfflineLoginForge offlineLoginForge,
             Function<String, String> verifiedXuidLookup,
             ProxyPolicy policy,
@@ -162,6 +170,18 @@ public final class BackendConnector {
         this.backendProtocolOverride = backendProtocolOverride;
         this.backendVerificationEnabled = backendVerificationEnabled;
         this.backendProtocolDetector = backendProtocolDetector;
+        this.netherNetDialer = netherNetDialer;
+        this.transportResolver = new BackendTransportResolver(
+                address -> {
+                    try {
+                        backendProtocolDetector.detect(address);
+                        return true;
+                    } catch (IOException exception) {
+                        return false;
+                    }
+                },
+                netherNetDialer::answers
+        );
         this.offlineLoginForge = offlineLoginForge;
         this.verifiedXuidLookup = verifiedXuidLookup != null ? verifiedXuidLookup : name -> "";
         this.policy = policy == null ? ProxyPolicy.defaults() : policy;
@@ -506,8 +526,9 @@ public final class BackendConnector {
         // backend's release decides how it writes a scoreboard removal, and protocol 2168 covers
         // five releases that do not agree on that. See BedrockRelease.
         String backendMinecraftVersion;
+        BackendTransport transport = transportResolver.resolve(backendConfig);
         try {
-            BackendProtocol backendProtocol = backendProtocol(backendConfig, connection);
+            BackendProtocol backendProtocol = backendProtocol(backendConfig, transport, connection);
             backendMinecraftVersion = backendProtocol.minecraftVersion();
             ProtocolBinding binding = resolveBinding(connection, backendConfig, backendProtocol);
             connection.setSessionProfile(ProxySessionProfile.from(binding));
@@ -529,27 +550,17 @@ public final class BackendConnector {
         }
 
         AtomicReference<BackendSession> createdSession = new AtomicReference<>();
-        ChannelFactory<? extends Channel> channelFactory = RakChannelFactory.client(
-                NioDatagramChannel.class,
-                channel -> UdpSocketBuffers.configure(
-                        channel,
-                        udpBuffers.backendReceiveBytes(),
-                        udpBuffers.sendBytes(),
-                        "backend connections"
-                )
-        );
-        ChannelFuture future = new Bootstrap()
-                .group(eventLoopGroup)
-                .channelFactory(channelFactory)
-                .option(RakChannelOption.RAK_PROTOCOL_VERSION, connection.sessionProfile().backendCodec().getRaknetProtocolVersion())
-                .option(RakChannelOption.RAK_COMPATIBILITY_MODE, true)
-                .option(RakChannelOption.RAK_MTU_SIZES, new Integer[]{1492, 1200, 576})
-                .option(RakChannelOption.RAK_CLIENT_INTERNAL_ADDRESSES, 20)
-                .option(RakChannelOption.RAK_TIME_BETWEEN_SEND_CONNECTION_ATTEMPTS_MS, 500)
-                // Without this the dial-out sits on RakNet's 10s session timeout before admitting a
-                // backend is not there, which makes a retry sequence far slower than it needs to be.
-                .option(RakChannelOption.RAK_CONNECT_TIMEOUT, switchConfig.connectTimeoutMillis())
-                .option(RakChannelOption.RAK_GUID, ThreadLocalRandom.current().nextLong())
+        Bootstrap bootstrap = new Bootstrap().group(eventLoopGroup);
+        try {
+            configureTransport(bootstrap, transport, connection);
+        } catch (RuntimeException exception) {
+            if (!disconnectClientOnClose && previousProfile != null) {
+                connection.setSessionProfile(previousProfile);
+            }
+            guardedActivation.onFailure(null, exception);
+            throw exception;
+        }
+        ChannelFuture future = bootstrap
                 .handler(new BedrockClientInitializer() {
                     @Override
                     public BackendSession createSession0(BedrockPeer peer, int subClientId) {
@@ -634,6 +645,7 @@ public final class BackendConnector {
                 .awaitUninterruptibly();
 
         if (!future.isSuccess()) {
+            transportResolver.forget(backendConfig);
             BackendSession backend = createdSession.get();
             connection.abandonBackend(backend, "Backend connection failed");
             if (!disconnectClientOnClose && previousProfile != null) {
@@ -643,8 +655,11 @@ public final class BackendConnector {
             // connection is established. onFailure must run anyway — it is the only report the caller
             // gets, and skipping it for the most ordinary failure of all ("the backend is down") is
             // what used to leave a player stuck on "already connecting" until they reconnected.
-            guardedActivation.onFailure(backend, new IllegalStateException("Unable to connect to backend " + backendConfig.address(), future.cause()));
-            throw new IllegalStateException("Unable to connect to backend " + backendConfig.address(), future.cause());
+            String target = transport == BackendTransport.NETHERNET
+                    ? backendConfig.address() + " over NetherNet"
+                    : String.valueOf(backendConfig.address());
+            guardedActivation.onFailure(backend, new IllegalStateException("Unable to connect to backend " + target, future.cause()));
+            throw new IllegalStateException("Unable to connect to backend " + target, future.cause());
         }
 
         BackendSession backend = createdSession.get();
@@ -668,6 +683,37 @@ public final class BackendConnector {
         backend.sendPacketImmediately(request);
     }
 
+    private void configureTransport(Bootstrap bootstrap, BackendTransport transport, ProxyConnection connection) {
+        if (transport == BackendTransport.NETHERNET) {
+            var authData = connection.clientLogin().authData();
+            OperatorIdentity identity = netherNetDialer.identityFor(authData.xuid(), authData.displayName());
+            bootstrap.channelFactory(netherNetDialer.channelFactory())
+                    .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS,
+                            (int) Math.min(Integer.MAX_VALUE, switchConfig.connectTimeoutMillis()))
+                    .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, identity);
+            return;
+        }
+        ChannelFactory<? extends Channel> channelFactory = RakChannelFactory.client(
+                NioDatagramChannel.class,
+                channel -> UdpSocketBuffers.configure(
+                        channel,
+                        udpBuffers.backendReceiveBytes(),
+                        udpBuffers.sendBytes(),
+                        "backend connections"
+                )
+        );
+        bootstrap.channelFactory(channelFactory)
+                .option(RakChannelOption.RAK_PROTOCOL_VERSION, connection.sessionProfile().backendCodec().getRaknetProtocolVersion())
+                .option(RakChannelOption.RAK_COMPATIBILITY_MODE, true)
+                .option(RakChannelOption.RAK_MTU_SIZES, new Integer[]{1492, 1200, 576})
+                .option(RakChannelOption.RAK_CLIENT_INTERNAL_ADDRESSES, 20)
+                .option(RakChannelOption.RAK_TIME_BETWEEN_SEND_CONNECTION_ATTEMPTS_MS, 500)
+                // Without this the dial-out sits on RakNet's 10s session timeout before admitting a
+                // backend is not there, which makes a retry sequence far slower than it needs to be.
+                .option(RakChannelOption.RAK_CONNECT_TIMEOUT, switchConfig.connectTimeoutMillis())
+                .option(RakChannelOption.RAK_GUID, ThreadLocalRandom.current().nextLong());
+    }
+
     private ProtocolBinding resolveBinding(
             ProxyConnection connection,
             BackendConfig backendConfig,
@@ -684,7 +730,11 @@ public final class BackendConnector {
                 ));
     }
 
-    private BackendProtocol backendProtocol(BackendConfig backendConfig, ProxyConnection connection) {
+    private BackendProtocol backendProtocol(
+            BackendConfig backendConfig,
+            BackendTransport transport,
+            ProxyConnection connection
+    ) {
         // A backend's own setting wins over the global one. During an upgrade the fleet is always
         // mixed — backends move one at a time — and speaking the global version to a backend that
         // has already moved gets the login rejected as LOGIN_FAILED_CLIENT_OLD.
@@ -704,6 +754,10 @@ public final class BackendConnector {
             // name one fleet-wide release honestly anyway - the fleet is mixed during every upgrade,
             // which is the situation the per-backend key exists for.
             return new BackendProtocol(backendProtocolOverride.protocolVersion(), null);
+        }
+
+        if (transport == BackendTransport.NETHERNET) {
+            return netherNetProtocol(backendConfig, connection);
         }
 
         BedrockPong pong;
@@ -726,6 +780,27 @@ public final class BackendConnector {
             );
         }
         return new BackendProtocol(protocolVersion, minecraftVersion);
+    }
+
+    private BackendProtocol netherNetProtocol(BackendConfig backendConfig, ProxyConnection connection) {
+        PongData status;
+        try {
+            status = netherNetDialer.probe(backendConfig.address());
+        } catch (IOException exception) {
+            return assumeClientProtocol(backendConfig, connection, exception);
+        }
+        if (status == null || status.protocol() <= 0) {
+            return assumeClientProtocol(backendConfig, connection,
+                    new IOException("its NetherNet status carries no protocol version"));
+        }
+        if (protocolRegistry.findBackendCodec(status.protocol()).isEmpty()) {
+            throw new UnsupportedVersionPairException(
+                    "Unsupported backend version "
+                            + versionName(status.version(), status.protocol())
+                            + " on " + backendConfig.name() + "."
+            );
+        }
+        return new BackendProtocol(status.protocol(), status.version());
     }
 
     private BackendProtocol assumeClientProtocol(
