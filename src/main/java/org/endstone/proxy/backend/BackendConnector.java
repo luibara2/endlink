@@ -171,17 +171,7 @@ public final class BackendConnector {
         this.backendVerificationEnabled = backendVerificationEnabled;
         this.backendProtocolDetector = backendProtocolDetector;
         this.netherNetDialer = netherNetDialer;
-        this.transportResolver = new BackendTransportResolver(
-                address -> {
-                    try {
-                        backendProtocolDetector.detect(address);
-                        return true;
-                    } catch (IOException exception) {
-                        return false;
-                    }
-                },
-                netherNetDialer::answers
-        );
+        this.transportResolver = new BackendTransportResolver(backendProtocolDetector::answers, netherNetDialer::answers);
         this.offlineLoginForge = offlineLoginForge;
         this.verifiedXuidLookup = verifiedXuidLookup != null ? verifiedXuidLookup : name -> "";
         this.policy = policy == null ? ProxyPolicy.defaults() : policy;
