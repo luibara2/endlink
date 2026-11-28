@@ -179,7 +179,8 @@ public record ProxyConfig(
                 new InetSocketAddress(backendHost, backendPort),
                 backendProtocolFor(properties, backendName),
                 backendReleaseFor(properties, backendName),
-                dropSubChunkRequestsFor(properties, backendName)
+                dropSubChunkRequestsFor(properties, backendName),
+                backendTransportFor(properties, backendName)
         );
         Map<String, BackendConfig> backends = backendConfigs(properties, defaultBackend);
         String hubBackendName = properties.getProperty("hubBackend", backendName);
@@ -374,6 +375,10 @@ public record ProxyConfig(
         return booleanProperty(properties, "backend." + name + ".dropSubChunkRequests", false);
     }
 
+    private static BackendTransport backendTransportFor(Properties properties, String name) {
+        return BackendTransport.fromConfig(properties.getProperty("backend." + name + ".transport"));
+    }
+
     private static int intProperty(Properties properties, String key, int fallback) {
         String value = properties.getProperty(key);
         if (value == null || value.isBlank()) {
@@ -419,7 +424,8 @@ public record ProxyConfig(
                     new InetSocketAddress(host, parsedPort),
                     backendProtocolFor(properties, name),
                     backendReleaseFor(properties, name),
-                    dropSubChunkRequestsFor(properties, name)
+                    dropSubChunkRequestsFor(properties, name),
+                    backendTransportFor(properties, name)
             ));
         }
         return Collections.unmodifiableMap(backends);

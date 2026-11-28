@@ -34,7 +34,8 @@ public record BackendConfig(
         InetSocketAddress address,
         CanonicalProtocol protocol,
         String declaredRelease,
-        boolean dropSubChunkRequests
+        boolean dropSubChunkRequests,
+        BackendTransport transport
 ) {
     public BackendConfig {
         if (name == null || name.isBlank()) {
@@ -43,6 +44,23 @@ public record BackendConfig(
         if (address == null) {
             throw new IllegalArgumentException("address cannot be null");
         }
+        if (transport == null) {
+            transport = BackendTransport.RAKNET;
+        }
+    }
+
+    public BackendConfig(
+            String name,
+            InetSocketAddress address,
+            CanonicalProtocol protocol,
+            String declaredRelease,
+            boolean dropSubChunkRequests
+    ) {
+        this(name, address, protocol, declaredRelease, dropSubChunkRequests, BackendTransport.RAKNET);
+    }
+
+    public BackendConfig withTransport(BackendTransport transport) {
+        return new BackendConfig(name, address, protocol, declaredRelease, dropSubChunkRequests, transport);
     }
 
     public BackendConfig(String name, InetSocketAddress address, CanonicalProtocol protocol, boolean dropSubChunkRequests) {
