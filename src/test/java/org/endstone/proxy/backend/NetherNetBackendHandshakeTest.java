@@ -141,6 +141,38 @@ class NetherNetBackendHandshakeTest {
     }
 
     @Test
+    void theSessionExistsOnceTheChannelLoopRunsAfterConnect() throws Exception {
+        InetSocketAddress endpoint = serve();
+        NetherNetBackendDialer dialer = new NetherNetBackendDialer();
+        java.util.concurrent.atomic.AtomicReference<BedrockClientSession> created =
+                new java.util.concurrent.atomic.AtomicReference<>();
+
+        for (int attempt = 0; attempt < 3; attempt++) {
+            created.set(null);
+            Channel channel = new Bootstrap()
+                    .group(group)
+                    .channelFactory(dialer.channelFactory())
+                    .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS, 20_000)
+                    .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, dialer.identityFor(XUID, NAME + attempt))
+                    .handler(new BedrockClientInitializer() {
+                        @Override
+                        protected void initSession(BedrockClientSession clientSession) {
+                            created.set(clientSession);
+                        }
+                    })
+                    .connect(endpoint)
+                    .sync()
+                    .channel();
+            try {
+                BedrockClientSession seen = channel.eventLoop().submit(created::get).sync().getNow();
+                assertTrue(seen != null, "no Bedrock session after the connect's own loop task ran");
+            } finally {
+                channel.close().sync();
+            }
+        }
+    }
+
+    @Test
     void eachOfferNamesItsOwnPlayerUnderOneOperatorKey() throws Exception {
         NetherNetBackendDialer dialer = new NetherNetBackendDialer();
 
