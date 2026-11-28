@@ -136,10 +136,14 @@ forges the login. What it needs from the backend is only this:
    re-authenticated would reject the forged login and break the handoff.
 2. **Unreachable except through the proxy.** A backend in offline mode will accept anyone who finds
    its address. See below.
-3. **RakNet transport.** `transport=raknet` in `server.properties`. A fresh vanilla 1.26.5x BDS writes
-   `transport=nethernet`, logs "Accepting clients on [::]:<port>" and then opens no UDP socket Endlink
-   can reach, so the backend looks down: every join is "Unable to connect to backend". BDS 1.26.44
-   has no such setting; any server built on 1.26.5x BDS should be checked for it.
+3. **A transport both sides agree on.** Endlink dials backends over RakNet unless told otherwise.
+   For BDS and Endstone, set `transport=raknet` in `server.properties`: a fresh vanilla 1.26.5x BDS
+   writes `transport=nethernet`, logs "Accepting clients on [::]:<port>" and then opens no UDP socket
+   Endlink can reach over RakNet, so the backend looks down and every join is "Unable to connect to
+   backend". BDS 1.26.44 has no such setting; any server built on 1.26.5x BDS should be checked for
+   it. A backend that serves only NetherNet, such as PowerNukkitX 3.0.6, needs
+   `backend.<name>.transport=nethernet` in Endlink's config instead; see
+   [NetherNet backends](#nethernet-backends).
 
 Pick the backend server for the features you want, not for Endlink's sake:
 
@@ -148,6 +152,44 @@ Pick the backend server for the features you want, not for Endlink's sake:
 | **Vanilla BDS** | You want unmodified Minecraft behaviour and nothing to maintain. Fully supported. Requires network isolation, and operator permissions do not persist — see [Operator permissions on the backend](#operator-permissions-on-the-backend) |
 | **[Endstone](https://github.com/EndstoneMC/endstone)** | You want a plugin API, operator permissions that survive a switch, or [EndlinkGuard](https://github.com/luibara2/endlinkguard)'s join verification for backends you cannot close off at the network layer |
 | **Java server via [Geyser](https://geysermc.org)** | You have an existing Java server to offer alongside the Bedrock ones. See [Minecraft: Java backends](#minecraft-java-backends) |
+
+### NetherNet backends
+
+The transport players use to reach Endlink and the one Endlink uses to reach a backend are chosen
+separately, so all four combinations work: a RakNet or NetherNet player on a RakNet or NetherNet
+backend, and switches between the two kinds of backend in either direction.
+
+```properties
+backend.s5.host=127.0.0.1
+backend.s5.port=19132
+backend.s5.transport=nethernet
+```
+
+`backend.<name>.transport` is `raknet` (the default, so existing configs behave exactly as before),
+`nethernet`, or `auto`, which sends a RakNet ping and a NetherNet probe side by side and keeps RakNet
+when both answer. For a NetherNet backend Endlink does what a 1.26.60 client does: an HTTPS probe of
+`/v1/join` on TCP `<port>`, plain HTTP when the backend has no TLS, then an SDP offer and a WebRTC
+connection to the UDP media port the backend's answer names. The offer is signed with a key Endlink
+generates at startup and names the player's XUID and name; PowerNukkitX accepts it in offline mode,
+which it has to run in behind a proxy anyway. `backend.<name>.protocol=auto` reads the backend's
+version from its NetherNet status instead of a RakNet pong.
+
+**Encryption differs.** Over RakNet the backend starts the Bedrock encryption handshake and the
+proxy completes it, so that leg is encrypted with a key tied to the forged login. A NetherNet backend
+sends no handshake at all: it answers the login with `LOGIN_SUCCESS` directly, and the packets travel
+inside the WebRTC DTLS session, which is encrypted but not bound to the login key. Everything else is
+unchanged on that leg: EndlinkGuard's HMAC verification against `/verify`, the player's real address
+and XUID, `/server` switches, failover, disconnect reasons, connect timeouts
+(`switch.connectTimeoutMillis` bounds the whole signaling and WebRTC handshake) and permission sync.
+
+**Network isolation for a NetherNet backend** covers two ports, not one: the TCP signaling port and
+the UDP media port (`network-settings.nethernet.udpPort` on PowerNukkitX; with `0` it shares the
+server port while query is off). Allow both from the proxy only. EndlinkGuard's `allowed_proxy_ips`
+must hold the address the backend sees the proxy's WebRTC media come from. That is not necessarily
+the address in `backend.<name>.host`: ICE tries every interface the two hosts share and keeps the
+first pair that answers, so with a VPN such as Tailscale or WireGuard on both machines the media can
+arrive from the proxy's VPN address. List every address the proxy has on a network the backend can
+reach, or close the extra paths.
 
 ### Keeping backends private
 
@@ -367,6 +409,7 @@ The settings worth knowing before a first run:
 | `permissions.admins` | Bedrock XUIDs, direct-frontend principals, or names allowed to run admin commands |
 | `commands.enabled` | Set `false` to disable all proxy command injection and handling, including qualified `/proxy:*` forms; backend commands are forwarded unchanged |
 | `backend.protocol` | Leave `auto` — it reads the version from the backend rather than trusting a pinned value |
+| `backend.<name>.transport` | `raknet` (default), `nethernet` for backends that serve only NetherNet such as PowerNukkitX 3.0.6, or `auto`. See [NetherNet backends](#nethernet-backends) |
 | `network.udp.*BufferBytes` | Kernel buffers for the shared listener and backend sockets. Endlink warns when the OS caps them; on Linux, raise `net.core.rmem_max` / `net.core.wmem_max` above the configured values to avoid RakNet retransmission stalls under bursts |
 | `nethernet.*` | Bedrock 1.26.60+ clients join over NetherNet (WebRTC), not RakNet. Endlink serves its signaling over HTTP(S) on TCP `listener.port` and its media on UDP `nethernet.icePort` (default `listener.port + 8`). Open both in the firewall besides UDP `listener.port`, and let TCP 443 refuse with a reset rather than drop silently, because the client waits for its HTTPS probe there and otherwise fails with "Terracotta". Keep `nethernet-identity.pem`: clients pin that operator key |
 | `publicAddress` | Only for networks with a Java backend: the address players are sent back to when a move needs a reconnect. Empty uses the address each player connected with, which is usually right |
