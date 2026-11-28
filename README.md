@@ -29,7 +29,16 @@ On first start it writes a fully documented `config.properties` and creates a `p
 > join, play, and switch between backends keeping their session, identity and permissions. That has
 > run a live server at around ten concurrent players.
 >
-> **New in v0.5.6: NetherNet, so 1.26.60 players can join again.** 1.26.60 clients stopped opening
+> **New in v0.5.7: NetherNet backends.** PowerNukkitX 3.0.6 dropped RakNet and serves NetherNet
+> only, so Endlink could not reach it. `backend.<name>.transport=nethernet` now dials such a backend
+> the way a 1.26.60 client does, and `auto` asks the backend which it serves. RakNet stays the
+> default, so existing configs behave as before. The backend leg carries no Bedrock encryption over
+> NetherNet; see [NetherNet backends](#nethernet-backends). Played on with a real 1.26.65 client
+> against PowerNukkitX 3.0.6 and BDS 1.26.60: joins verified by EndlinkGuard, switches both ways
+> between a NetherNet and a RakNet backend, `auto` on both, failover when the NetherNet backend dies,
+> and join failover while it is down.
+>
+> **In v0.5.6: NetherNet, so 1.26.60 players can join again.** 1.26.60 clients stopped opening
 > RakNet sessions to dedicated servers and failed with "Terracotta". Endlink now also accepts them
 > over NetherNet (WebRTC): an HTTP(S) join on TCP `listener.port` and gameplay on UDP
 > `listener.port + 8`, beside RakNet for older clients. Backends stay on RakNet. Tested with a real
