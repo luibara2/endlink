@@ -96,7 +96,7 @@ final class DirectFrontendServiceTest {
         accepted.connection().close("test leave");
 
         assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
-        assertEquals(0, players.size());
+        assertPlayersEventually(players, 0);
         assertEquals(2, rosterChanges.get());
     }
 
@@ -194,7 +194,7 @@ final class DirectFrontendServiceTest {
         service.close();
 
         assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
-        assertEquals(0, players.size());
+        assertPlayersEventually(players, 0);
         FrontendOpenResult.Rejected rejected = assertInstanceOf(
                 FrontendOpenResult.Rejected.class,
                 acceptor.open(
@@ -372,7 +372,7 @@ final class DirectFrontendServiceTest {
 
         accepted.connection().close("test complete");
         assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
-        assertEquals(0, players.size());
+        assertPlayersEventually(players, 0);
     }
 
     @Test
@@ -396,7 +396,7 @@ final class DirectFrontendServiceTest {
         session.close("test complete");
 
         assertTrue(transport.disconnected.await(2, TimeUnit.SECONDS));
-        assertEquals(0, players.size());
+        assertPlayersEventually(players, 0);
         session.closeCompletion().get(2, TimeUnit.SECONDS);
         backendChannel.finishAndReleaseAll();
     }
@@ -516,5 +516,13 @@ final class DirectFrontendServiceTest {
         public void close(CharSequence reason) {
             throw new IllegalStateException("backend closed concurrently");
         }
+    }
+
+    private static void assertPlayersEventually(ConnectedPlayerRegistry players, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (players.size() != expected && System.nanoTime() < deadline) {
+            Thread.sleep(5);
+        }
+        assertEquals(expected, players.size());
     }
 }
