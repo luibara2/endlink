@@ -3,7 +3,7 @@
 [![Build](https://github.com/luibara2/endlink/actions/workflows/build.yml/badge.svg)](https://github.com/luibara2/endlink/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/luibara2/endlink?include_prereleases&sort=semver)](https://github.com/luibara2/endlink/releases)
 [![Licence](https://img.shields.io/github/license/luibara2/endlink)](LICENSE)
-[![Minecraft](https://img.shields.io/badge/Minecraft%20Bedrock-1.26.51-brightgreen)](https://github.com/luibara2/endlink#versions-run-the-latest-on-both-ends)
+[![Minecraft](https://img.shields.io/badge/Minecraft%20Bedrock-1.26.60-brightgreen)](https://github.com/luibara2/endlink#versions-run-the-latest-on-both-ends)
 
 A Velocity-style proxy for Minecraft: Bedrock. Players stay connected to the proxy while switching
 between backend servers, keeping their session, identity and permissions; the proxy owns
@@ -29,7 +29,36 @@ On first start it writes a fully documented `config.properties` and creates a `p
 > join, play, and switch between backends keeping their session, identity and permissions. That has
 > run a live server at around ten concurrent players.
 >
-> **New in v0.5.4: BDS to PowerNukkitX without the reconnect.** v0.5.3 reached a PowerNukkitX
+> **New in v0.6.0: one Endlink, with the addon API.** The direct-frontend API that ViaEndlink is
+> built on is now part of every release instead of a separate development line, so addons can be
+> written against the jar on the releases page. The plugin contract is versioned (`Endlink-Plugin-API-Version: 2`
+> in the manifest) and addons built against 0.4.1 keep loading. See [Addons](#addons). Bedrock
+> players are still matched by XUID in `permissions.admins`, so existing entries keep working;
+> players who come in through an addon frontend are matched by their `direct-frontend:` principal.
+> Everything from v0.5.5 to v0.5.7 is included.
+>
+> **In v0.5.7: NetherNet backends.** PowerNukkitX 3.0.6 dropped RakNet and serves NetherNet
+> only, so Endlink could not reach it. `backend.<name>.transport=nethernet` now dials such a backend
+> the way a 1.26.60 client does, and `auto` asks the backend which it serves. RakNet stays the
+> default, so existing configs behave as before. The backend leg carries no Bedrock encryption over
+> NetherNet; see [NetherNet backends](#nethernet-backends). Played on with a real 1.26.65 client
+> against PowerNukkitX 3.0.6 and BDS 1.26.60: joins verified by EndlinkGuard, switches both ways
+> between a NetherNet and a RakNet backend, `auto` on both, failover when the NetherNet backend dies,
+> and join failover while it is down.
+>
+> **In v0.5.6: NetherNet, so 1.26.60 players can join again.** 1.26.60 clients stopped opening
+> RakNet sessions to dedicated servers and failed with "Terracotta". Endlink now also accepts them
+> over NetherNet (WebRTC): an HTTP(S) join on TCP `listener.port` and gameplay on UDP
+> `listener.port + 8`, beside RakNet for older clients. Backends stay on RakNet. Tested with a real
+> 1.26.60 client against a live 1.26.40 network.
+>
+> **In v0.5.5: Minecraft 1.26.60, played on.** 1.26.60 renumbered the protocol to 2225 and gave
+> six blocks new properties: chorus plant, fire, both repeaters, redstone wire and scaffolding.
+> Endlink speaks 2225 and translates down to 1.26.50 and older backends, renumbering those blocks so
+> a 1.26.60 player does not see them as air. Tested with a real 1.26.60 client against vanilla BDS
+> 1.26.60.6 and against 1.26.44 backends.
+>
+> **In v0.5.4: BDS to PowerNukkitX without the reconnect.** v0.5.3 reached a PowerNukkitX
 > backend by sending the player round a reconnect. Endlink now answers the client's sub-chunk
 > requests itself: it takes each whole chunk PowerNukkitX sends apart, gives the client the
 > biome-only chunk a BDS server would, and serves the sub-chunks from what it kept, so switches
@@ -348,6 +377,22 @@ way through. Leave `backend.protocol=auto` and it resolves the pair on its own.
 This is the supported short-term gap, not a reason to stay on 1.26.44 — move the backends up when
 their server software does.
 
+### 1.26.60 clients on older backends
+
+Minecraft 1.26.60 renumbered the protocol to 2225. Seven packets changed shape and eight are new.
+Endlink speaks 2225, so a 1.26.60 player reaches a 1.26.51, 1.26.45, 1.26.44 or 1.26.40 backend with
+nothing to configure. Leave `backend.protocol=auto` and it resolves the pair itself.
+
+**Six blocks are translated.** 1.26.60 added properties to chorus plant and fire (connection faces),
+both repeaters (`locked`), redstone wire (its four sides) and scaffolding (`bottom`). Endlink
+renumbers them in the chunk data in both directions from a table diffed out of Mojang's block
+metadata. Each added property takes its neutral value on the way up, so redstone wire from an older
+backend draws as a dot rather than a line and fire burns on the floor. The blocks are visible and
+solid, but not in the shapes a 1.26.60 server would give them.
+
+**Only this direction.** There is no edge from older clients to a 1.26.60 backend. Clients update
+themselves, so once the backends move to 1.26.60 every player is expected to be on it already.
+
 ### 1.26.50 clients on older backends
 
 Minecraft 1.26.50 renumbered the protocol again, 2169 to 2193. Unlike the 1.26.45 hotfix above this
@@ -424,6 +469,32 @@ The settings worth knowing before a first run:
 | `resourcePacks.cacheBackendPacks` | Learns each backend's packs into `cache/packs` and serves them itself, so packs work after a switch without copying them into the directory above. The first player to switch to an unlearned backend waits for one download. A pack edited on a backend is noticed and re-learned even when its `manifest.json` version does not change |
 | `crossBackendPalette` | Leave on if any backend has custom items or entities — it is what keeps them rendering after a switch. The proxy learns each backend's registry on the first visit and caches it in `cache/backend-palettes.nbt`; after an addon change, the first player there sees the old registry until they rejoin |
 
+## Addons
+
+Endlink loads addons from `plugins/*.jar` at startup. [ViaEndlink](https://github.com/luibara2/viaendlink),
+which lets Java Edition players join, is one. An addon implements
+`org.endstone.proxy.plugin.EndlinkPlugin` and names it in an `endlink-plugin.properties` at the root
+of its jar:
+
+```
+name=MyAddon
+main=com.example.myaddon.MyAddonPlugin
+```
+
+- `onEnable(PluginContext)` runs before anything is bound. It is where an addon adds protocol edges
+  (`addProtocolUpgrade`) or a loopback listener (`addTrustedListener`), and gets its data folder
+  `plugins/<name>/`.
+- `onProxyReady(PluginRuntime)` runs once the proxy is listening. A frontend that brings players in
+  from outside Bedrock registers itself there through `runtime.frontends()` and opens sessions
+  through the `FrontendAcceptor` it gets back (`org.endstone.proxy.frontend`).
+- `onDisable()` runs on shutdown, in reverse order.
+
+Compile against the released `Endlink.jar` as a compile-only dependency and do not bundle it. The
+Cloudburst packet and codec types the API exposes are supplied by the proxy at runtime. A broken
+addon is logged and skipped; it never takes the proxy down.
+
+The jar manifest carries `Endlink-Plugin-API-Version`. It only changes when the contract breaks.
+Additions keep the number, so an addon built for API 2 keeps working on every release that says 2.
 ## Building
 
 Needs a JDK 21+ in `JAVA_HOME`. From this directory:
