@@ -29,6 +29,7 @@ public final class NetworkCommands {
     private final ProxyPermissions permissions;
     private final ProxyCommandRegistry commandRegistry;
     private final Runnable onPermissionsChanged;
+    private volatile org.endstone.proxy.login.LoginGate loginGate = org.endstone.proxy.login.LoginGate.open();
 
     public NetworkCommands(
             ConnectedPlayerRegistry connectedPlayers,
@@ -63,6 +64,41 @@ public final class NetworkCommands {
     // ------------------------------------------------------------------ glist
 
     /** Who is online and where, grouped by backend so an empty backend is visible as empty. */
+    public void setLoginGate(org.endstone.proxy.login.LoginGate loginGate) {
+        this.loginGate = loginGate != null ? loginGate : org.endstone.proxy.login.LoginGate.open();
+    }
+
+    public void maintenance(CommandSender sender, List<String> arguments) {
+        String action = arguments.isEmpty() ? "status" : arguments.get(0).toLowerCase(java.util.Locale.ROOT);
+        org.endstone.proxy.login.LoginGate gate = loginGate;
+        switch (action) {
+            case "on", "enable" -> {
+                gate.setMaintenance(true);
+                int kicked = 0;
+                if (connectedPlayers != null) {
+                    for (ProxyConnection player : connectedPlayers.connections()) {
+                        String name = player.clientLogin().authData().displayName();
+                        String xuid = player.clientLogin().authData().xuid();
+                        if (!gate.mayJoinDuringMaintenance(xuid, name)) {
+                            player.clientSession().disconnect(gate.maintenanceMessage());
+                            kicked++;
+                        }
+                    }
+                }
+                System.out.printf("Maintenance mode turned on by %s; %d player(s) kicked.%n", sender.name(), kicked);
+                sender.sendMessage("Maintenance is ON. " + kicked + " player(s) kicked; only allowed players can join.");
+            }
+            case "off", "disable" -> {
+                gate.setMaintenance(false);
+                System.out.printf("Maintenance mode turned off by %s.%n", sender.name());
+                sender.sendMessage("Maintenance is OFF. Everyone can join again.");
+            }
+            case "status" -> sender.sendMessage("Maintenance is " + (gate.maintenanceEnabled() ? "ON" : "OFF")
+                    + ". Message: " + gate.maintenanceMessage().replace('\n', ' '));
+            default -> sender.sendMessage("Usage: /maintenance <on|off|status>");
+        }
+    }
+
     public void glist(CommandSender sender) {
         if (connectedPlayers == null) {
             sender.sendMessage("The player list is unavailable.");

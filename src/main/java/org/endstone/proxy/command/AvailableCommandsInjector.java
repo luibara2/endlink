@@ -27,6 +27,7 @@ public final class AvailableCommandsInjector {
     private static final String FREE_TEXT_PARAM_NAME = "message";
     private static final AtomicBoolean FREE_TEXT_TYPE_REPORTED = new AtomicBoolean();
     private static final List<String> PERM_ACTIONS = List.of("set", "unset", "info", "list");
+    private static final List<String> MAINTENANCE_ACTIONS = List.of("on", "off", "status");
 
     private final ProxyCommandRegistry registry;
     private final List<String> backendNames;
@@ -203,6 +204,11 @@ public final class AvailableCommandsInjector {
                             fixedEnumParameter("action", "ProxyPermActions", PERM_ACTIONS, false),
                             playerParameter("player", true),
                             fixedEnumParameter("node", "ProxyPermNodes", permissionNodes(), true)
+                    })
+            };
+            case "maintenance" -> new CommandOverloadData[]{
+                    new CommandOverloadData(false, new CommandParamData[]{
+                            fixedEnumParameter("action", "ProxyMaintenanceActions", MAINTENANCE_ACTIONS, true)
                     })
             };
             case "alert" -> freeTextType == null

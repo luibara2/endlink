@@ -14,6 +14,8 @@ import org.endstone.proxy.backend.BackendConnector;
 import org.endstone.proxy.backend.ProxyConnection;
 import org.endstone.proxy.backend.UnsupportedVersionPairException;
 import org.endstone.proxy.crypto.BedrockCrypto;
+import org.endstone.proxy.login.LoginGate;
+import org.endstone.proxy.plugin.LoginAttempt;
 import org.endstone.proxy.network.NetworkSettingsNegotiationResult;
 import org.endstone.proxy.network.NetworkSettingsNegotiator;
 import org.endstone.proxy.protocol.BedrockRelease;
@@ -39,6 +41,7 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
     private final ProxyResourcePackRegistry proxyResourcePackRegistry;
     private final BackendPaletteStore backendPaletteStore;
     private final BackendPackCache backendPackCache;
+    private final LoginGate loginGate;
     private SecretKey clientEncryptionKey;
     private ProxyConnection connection;
 
@@ -97,6 +100,25 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
             BackendPaletteStore backendPaletteStore,
             BackendPackCache backendPackCache
     ) {
+        this(session, networkSettingsNegotiator, backendConnector, authenticator, offlineLoginForge,
+                connectedPlayers, playerCountChanged, proxyResourcePackRegistry, backendPaletteStore,
+                backendPackCache, LoginGate.open());
+    }
+
+    public InitialClientPacketHandler(
+            ListenerSession session,
+            NetworkSettingsNegotiator networkSettingsNegotiator,
+            BackendConnector backendConnector,
+            ClientLoginAuthenticator authenticator,
+            OfflineLoginForge offlineLoginForge,
+            ConnectedPlayerRegistry connectedPlayers,
+            Runnable playerCountChanged,
+            ProxyResourcePackRegistry proxyResourcePackRegistry,
+            BackendPaletteStore backendPaletteStore,
+            BackendPackCache backendPackCache,
+            LoginGate loginGate
+    ) {
+        this.loginGate = loginGate != null ? loginGate : LoginGate.open();
         this.session = session;
         this.networkSettingsNegotiator = networkSettingsNegotiator;
         this.backendConnector = backendConnector;
@@ -183,6 +205,24 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
                     backendPaletteStore,
                     backendPackCache
             );
+
+            java.util.Optional<String> refusal = loginGate.refusal(new LoginAttempt(
+                    clientLogin.authData().displayName(),
+                    clientLogin.authData().xuid(),
+                    String.valueOf(connection.clientAddress()),
+                    clientLogin.gameVersion(),
+                    clientLogin.isJavaEdition()
+            ));
+            if (refusal.isPresent()) {
+                System.out.printf("Player %s (XUID %s) was refused at login: %s%n",
+                        clientLogin.authData().displayName(),
+                        clientLogin.authData().xuid(),
+                        refusal.get().replace('\n', ' '));
+                session.disconnect(refusal.get());
+                connection = null;
+                clientEncryptionKey = null;
+                return PacketSignal.HANDLED;
+            }
 
             ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
             if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID

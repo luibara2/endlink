@@ -50,9 +50,13 @@ public final class PluginManager {
     private final List<LoadedPlugin> plugins = new ArrayList<>();
     private final List<ProtocolUpgrade> protocolUpgrades = new ArrayList<>();
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
+    private final List<NamedLoginCheck> loginChecks = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
 
     public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
+    }
+
+    public record NamedLoginCheck(String pluginName, LoginCheck check) {
     }
 
     private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader) {
@@ -65,6 +69,10 @@ public final class PluginManager {
 
     public List<ProtocolUpgrade> protocolUpgrades() {
         return List.copyOf(protocolUpgrades);
+    }
+
+    public List<NamedLoginCheck> loginChecks() {
+        return List.copyOf(loginChecks);
     }
 
     public List<TrustedListenerSpec> trustedListeners() {
@@ -263,6 +271,14 @@ public final class PluginManager {
         @Override
         public void addTrustedListener(TrustedListenerSpec spec) {
             trustedListeners.add(spec);
+        }
+
+        @Override
+        public void addLoginCheck(LoginCheck check) {
+            if (check == null) {
+                throw new IllegalArgumentException("check cannot be null");
+            }
+            loginChecks.add(new NamedLoginCheck(name, check));
         }
     }
 

@@ -469,6 +469,21 @@ The settings worth knowing before a first run:
 | `resourcePacks.cacheBackendPacks` | Learns each backend's packs into `cache/packs` and serves them itself, so packs work after a switch without copying them into the directory above. The first player to switch to an unlearned backend waits for one download. A pack edited on a backend is noticed and re-learned even when its `manifest.json` version does not change |
 | `crossBackendPalette` | Leave on if any backend has custom items or entities — it is what keeps them rendering after a switch. The proxy learns each backend's registry on the first visit and caches it in `cache/backend-palettes.nbt`; after an addon change, the first player there sees the old registry until they rejoin |
 
+## Maintenance mode
+
+Close the network to everyone but a few players without touching a backend:
+
+```
+maintenance.enabled=true
+maintenance.message=Season 5 is being prepared.
+Please come back later!
+maintenance.allow=YourGamertag
+```
+
+`maintenance on|off|status` does the same at runtime, from the console or in game (administrators
+only). Turning it on also kicks everyone online who is not allowed. Administrators may join unless
+`maintenance.allowAdmins=false`. The message is read as UTF-8, so colour codes and emoji work.
+
 ## Addons
 
 Endlink loads addons from `plugins/*.jar` at startup. [ViaEndlink](https://github.com/luibara2/viaendlink),
@@ -488,6 +503,18 @@ main=com.example.myaddon.MyAddonPlugin
   from outside Bedrock registers itself there through `runtime.frontends()` and opens sessions
   through the `FrontendAcceptor` it gets back (`org.endstone.proxy.frontend`).
 - `onDisable()` runs on shutdown, in reverse order.
+- `context.addLoginCheck(check)` (in `onEnable`) sees every login once Xbox Live has vouched for it,
+  before the player is registered or reaches a backend, and can refuse it with a message:
+
+```java
+context.addLoginCheck(attempt -> attempt.name().equalsIgnoreCase("griefer")
+        ? LoginDecision.deny("You are not welcome here")
+        : LoginDecision.allow());
+```
+
+  `LoginAttempt` carries the gamertag, XUID, address, game version and whether the player came
+  through a bridge. Checks run in addon order after maintenance mode; the first refusal wins. A
+  check that throws is logged and skipped, so a broken addon never locks the network.
 
 Compile against the released `Endlink.jar` as a compile-only dependency and do not bundle it. The
 Cloudburst packet and codec types the API exposes are supplied by the proxy at runtime. A broken

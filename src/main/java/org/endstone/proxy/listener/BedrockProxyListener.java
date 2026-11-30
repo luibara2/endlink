@@ -86,6 +86,8 @@ public final class BedrockProxyListener {
     private BackendPackCache backendPackCache = BackendPackCache.disabled();
     private final java.util.List<Channel> trustedChannels = new java.util.ArrayList<>();
     private final PluginManager pluginManager;
+    private volatile org.endstone.proxy.login.LoginGate loginGate = org.endstone.proxy.login.LoginGate.open();
+    private NetworkCommands networkCommandsRef;
     private DirectFrontendService frontendService;
 
     public BedrockProxyListener(ProxyConfig config) {
@@ -156,6 +158,16 @@ public final class BedrockProxyListener {
         );
     }
 
+    public void setLoginGate(org.endstone.proxy.login.LoginGate loginGate) {
+        this.loginGate = loginGate != null ? loginGate : org.endstone.proxy.login.LoginGate.open();
+        if (frontendService != null) {
+            frontendService.setLoginGate(this.loginGate);
+        }
+        if (networkCommandsRef != null) {
+            networkCommandsRef.setLoginGate(this.loginGate);
+        }
+    }
+
     public void start() throws IOException {
         InetSocketAddress listen = config.listenAddress();
         backendVerificationServer.start();
@@ -221,6 +233,8 @@ public final class BedrockProxyListener {
                 commandRegistry,
                 playerEnum::broadcast
         );
+        networkCommands.setLoginGate(loginGate);
+        networkCommandsRef = networkCommands;
         console = new ProxyConsole(networkCommands, this::stop);
         backendConnector.setNetworkCommands(networkCommands);
         frontendService = new DirectFrontendService(
@@ -233,6 +247,7 @@ public final class BedrockProxyListener {
                 backendPaletteStore,
                 backendPackCache
         );
+        frontendService.setLoginGate(loginGate);
         SecurityConfig security = config.security();
         ChannelFuture future = bindListener(
                 listen,
@@ -471,7 +486,8 @@ public final class BedrockProxyListener {
                         BedrockProxyListener.this::onPlayerRosterChanged,
                         resourcePackRegistry,
                         backendPaletteStore,
-                        backendPackCache
+                        backendPackCache,
+                        BedrockProxyListener.this.loginGate
                 ));
                 updateAdvertisement();
             }

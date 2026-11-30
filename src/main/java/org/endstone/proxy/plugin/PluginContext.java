@@ -43,4 +43,8 @@ public interface PluginContext {
 
     /** Asks the proxy to bind an extra loopback listener for this addon. See {@link TrustedListenerSpec}. */
     void addTrustedListener(TrustedListenerSpec spec);
+
+    default void addLoginCheck(LoginCheck check) {
+        throw new UnsupportedOperationException("this proxy does not support login checks");
+    }
 }

@@ -39,11 +39,14 @@ public final class Endlink {
         );
         pluginManager.enableAll();
 
-        BedrockProxyListener listener = new BedrockProxyListener(
-                config,
-                ProxyPermissions.load(config.permissions(), permissionsPath),
-                pluginManager
-        );
+        ProxyPermissions permissions = ProxyPermissions.load(config.permissions(), permissionsPath);
+        BedrockProxyListener listener = new BedrockProxyListener(config, permissions, pluginManager);
+        org.endstone.proxy.config.MaintenanceConfig maintenance =
+                org.endstone.proxy.config.MaintenanceConfig.load(configPath);
+        listener.setLoginGate(org.endstone.proxy.login.LoginGate.of(maintenance, pluginManager, permissions));
+        if (maintenance.enabled()) {
+            System.out.println("Maintenance mode is ON: only maintenance.allow players and admins can join.");
+        }
 
         Runtime.getRuntime().addShutdownHook(new Thread(listener::stop, "endlink-shutdown"));
         listener.start();

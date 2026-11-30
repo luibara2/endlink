@@ -29,6 +29,7 @@ public sealed interface FrontendOpenResult
         INVALID_IDENTITY,
         PROXY_FULL,
         PROXY_SHUTTING_DOWN,
-        INTERNAL_ERROR
+        INTERNAL_ERROR,
+        LOGIN_REFUSED
     }
 }

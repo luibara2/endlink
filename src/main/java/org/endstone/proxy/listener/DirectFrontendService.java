@@ -51,6 +51,7 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
     private final Consumer<ProxyConnection> backendConnect;
     private final OfflineLoginForge offlineLoginForge;
     private final ConnectedPlayerRegistry connectedPlayers;
+    private volatile org.endstone.proxy.login.LoginGate loginGate = org.endstone.proxy.login.LoginGate.open();
     private final Runnable playerCountChanged;
     private final ProxyResourcePackRegistry resourcePackRegistry;
     private final BackendPaletteStore backendPaletteStore;
@@ -110,6 +111,10 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
         );
         executor.allowCoreThreadTimeOut(true);
         this.connectExecutor = executor;
+    }
+
+    public void setLoginGate(org.endstone.proxy.login.LoginGate loginGate) {
+        this.loginGate = loginGate != null ? loginGate : org.endstone.proxy.login.LoginGate.open();
     }
 
     @Override
@@ -235,6 +240,19 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                 identity = FrontendIdentityData.derive(descriptor, request.identity());
             } catch (IllegalArgumentException exception) {
                 return rejected(FrontendOpenResult.RejectionCode.INVALID_IDENTITY, exception.getMessage());
+            }
+
+            java.util.Optional<String> refusal = loginGate.refusal(new org.endstone.proxy.plugin.LoginAttempt(
+                    identity.displayName(),
+                    String.valueOf(request.identity().accountId()),
+                    String.valueOf(request.clientAddress()),
+                    "",
+                    true
+            ));
+            if (refusal.isPresent()) {
+                System.out.printf("Player %s was refused at login: %s%n",
+                        identity.displayName(), refusal.get().replace('\n', ' '));
+                return rejected(FrontendOpenResult.RejectionCode.LOGIN_REFUSED, refusal.get());
             }
 
             DirectFrontendSession session = null;
