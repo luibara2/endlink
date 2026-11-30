@@ -150,6 +150,26 @@ final class SubChunkBridgeTest {
     }
 
     @Test
+    void aBarrierRoofDoesNotShadeTheColumnBelow() {
+        SubChunkBridge bridge = new SubChunkBridge();
+        bridge.bridge(pnxChunk(0, 0, 6, null));
+        int barrier = BedrockBlockStateHash.of("minecraft:barrier", List.of());
+
+        bridge.updateBlock(Vector3i.from(5, 97, 7), 0, STONE);
+        bridge.updateBlock(Vector3i.from(5, 110, 7), 0, barrier);
+
+        SubChunkPacket answer = bridge.answer(request(Vector3i.ZERO, Vector3i.from(0, 6, 0)));
+        assertEquals(97 + 1 - 96, answer.getSubChunks().get(0).getHeightMapData().getByte(SubChunkBridge.heightIndex(5, 7)));
+        answer.release();
+
+        bridge.updateBlock(Vector3i.from(5, 97, 7), 0, BedrockBlockStateHash.AIR);
+        answer = bridge.answer(request(Vector3i.ZERO, Vector3i.from(0, 6, 0)));
+        assertEquals(SubChunkRequestResult.SUCCESS, answer.getSubChunks().get(0).getResult());
+        assertEquals(HeightMapDataType.TOO_LOW, answer.getSubChunks().get(0).getHeightMapType());
+        answer.release();
+    }
+
+    @Test
     void manyChangesToOneSubChunkAllReachTheAnswer() {
         SubChunkBridge bridge = new SubChunkBridge();
         bridge.bridge(pnxChunk(0, 0, 6, null));

@@ -71,6 +71,33 @@ public final class SubChunkBridge {
     /** What one decoded layer of an edited sub-chunk costs, counted against {@link #MAX_BYTES}. */
     private static final long EDITED_LAYER_BYTES = 4096L * Integer.BYTES;
 
+    private static final java.util.Set<Integer> SKY_PASSES = skyPasses();
+
+    private static java.util.Set<Integer> skyPasses() {
+        List<String> names = new ArrayList<>(List.of(
+                "minecraft:barrier", "minecraft:structure_void", "minecraft:glass", "minecraft:glass_pane",
+                "minecraft:iron_bars", "minecraft:hard_glass", "minecraft:hard_glass_pane"));
+        for (String color : List.of("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray",
+                "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")) {
+            names.add("minecraft:" + color + "_stained_glass");
+            names.add("minecraft:" + color + "_stained_glass_pane");
+            names.add("minecraft:hard_" + color + "_stained_glass");
+            names.add("minecraft:hard_" + color + "_stained_glass_pane");
+        }
+        for (int level = 0; level <= 15; level++) {
+            names.add("minecraft:light_block_" + level);
+        }
+        java.util.Set<Integer> ids = new java.util.HashSet<>();
+        for (String name : names) {
+            ids.add(BedrockBlockStateHash.of(name, List.of()));
+        }
+        return java.util.Set.copyOf(ids);
+    }
+
+    static boolean blocksSky(int runtimeId) {
+        return runtimeId != BedrockBlockStateHash.AIR && !SKY_PASSES.contains(runtimeId);
+    }
+
     private final Map<ColumnKey, Column> columns = new LinkedHashMap<>(256, 0.75f, true);
     private final Map<ColumnKey, List<Held>> held = new LinkedHashMap<>();
     private int heldCount;
@@ -651,7 +678,7 @@ public final class SubChunkBridge {
 
             int column = heightIndex(x, z);
             int absoluteY = ((bottom + index) << 4) + y;
-            if (runtimeId != BedrockBlockStateHash.AIR) {
+            if (blocksSky(runtimeId)) {
                 if (!heightStale && absoluteY > highest[column]) {
                     highest[column] = absoluteY;
                 }
@@ -705,7 +732,7 @@ public final class SubChunkBridge {
                     for (int z = 0; z < 16; z++) {
                         int column = heightIndex(x, z);
                         for (int localY = 15; localY >= 0 && base + localY > highest[column]; localY--) {
-                            if (layer[SubChunkStorage.index(x, localY, z)] != BedrockBlockStateHash.AIR) {
+                            if (blocksSky(layer[SubChunkStorage.index(x, localY, z)])) {
                                 highest[column] = base + localY;
                                 break;
                             }
@@ -882,7 +909,7 @@ public final class SubChunkBridge {
                             if (base + localY <= highest[column]) {
                                 break;
                             }
-                            if (layer.blockAt(SubChunkStorage.index(x, localY, z)) != BedrockBlockStateHash.AIR) {
+                            if (blocksSky(layer.blockAt(SubChunkStorage.index(x, localY, z)))) {
                                 highest[column] = base + localY;
                                 break;
                             }
