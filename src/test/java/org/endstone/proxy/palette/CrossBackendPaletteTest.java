@@ -80,6 +80,41 @@ final class CrossBackendPaletteTest {
     }
 
     @Test
+    void aCustomBlocksItemKeepsTheIdThatTiesItToItsBlock(@TempDir Path dir) {
+        // PowerNukkitX numbers a custom block's item 255 - block id. A client that joined hub first
+        // was handed skygen's generator items renumbered above hub's, lost that link, treated them
+        // as plain items and never predicted a placement, so generators and auto miners could not
+        // be placed at all.
+        List<ItemDefinition> skygen = List.of(
+                item("minecraft:stone", 1),
+                item("lui:auto_miner", 255 - 10000),
+                item("lui:stone_gen", 255 - 10001),
+                item("skygen:galaxy_sword", VANILLA_MAX + 1)
+        );
+        CrossBackendPalette palette = paletteKnowing(dir.resolve("palettes.nbt"), "skygen", skygen);
+
+        List<ItemDefinition> clientItems = palette.buildClientItems("hub", hubItems());
+
+        assertEquals(255 - 10000, idOf(clientItems, "lui:auto_miner"));
+        assertEquals(255 - 10001, idOf(clientItems, "lui:stone_gen"));
+        assertTrue(idOf(clientItems, "skygen:galaxy_sword") > VANILLA_MAX + 1);
+        ItemPaletteMapping mapping = palette.mappingFor("skygen", skygen);
+        assertEquals(255 - 10000, mapping.backendSide().getDefinition(255 - 10000).getRuntimeId());
+    }
+
+    @Test
+    void aCustomBlockItemWhoseIdIsTakenIsStillGivenAFreeOne(@TempDir Path dir) {
+        List<ItemDefinition> hub = List.of(item("minecraft:stone", 1), item("hub:block", 255 - 10000));
+        List<ItemDefinition> skygen = List.of(item("minecraft:stone", 1), item("lui:auto_miner", 255 - 10000));
+        CrossBackendPalette palette = paletteKnowing(dir.resolve("palettes.nbt"), "skygen", skygen);
+
+        List<ItemDefinition> clientItems = palette.buildClientItems("hub", hub);
+
+        assertEquals(255 - 10000, idOf(clientItems, "hub:block"));
+        assertTrue(idOf(clientItems, "lui:auto_miner") > 1);
+    }
+
+    @Test
     void skygensOwnIdsAreTranslatedToWhatTheClientWasTold(@TempDir Path dir) {
         CrossBackendPalette palette = paletteKnowing(dir.resolve("palettes.nbt"), "skygen", skygenItems());
         List<ItemDefinition> clientItems = palette.buildClientItems("hub", hubItems());
@@ -205,6 +240,43 @@ final class CrossBackendPaletteTest {
                 .map(entry -> entry.getInt("rid"))
                 .distinct()
                 .count());
+    }
+
+    private static BlockPropertyData legacyBlock(String name, int blockId) {
+        return new BlockPropertyData(name, NbtMap.builder()
+                .putCompound("vanilla_block_data", NbtMap.builder().putInt("block_id", blockId).putString("material", "dirt").build())
+                .build());
+    }
+
+    @Test
+    void anotherBackendsBlockWithATakenLegacyIdIsMovedAndItsItemFollows(@TempDir Path dir) {
+        // hub and skygen both number their custom blocks from 10000. The client ties a block's item
+        // to that number (255 - id), so two blocks on 10000 left lui:auto_miner's item pointing at an
+        // ambiguous block and the client never predicted a placement.
+        BackendPaletteStore store = BackendPaletteStore.load(dir.resolve("palettes.nbt"));
+        store.learnBlockProperties("skygen", List.of(legacyBlock("lui:auto_miner", 10000), legacyBlock("lui:stone_gen", 10001)));
+        List<ItemDefinition> skygen = List.of(
+                item("minecraft:stone", 1),
+                item("lui:auto_miner", 255 - 10000),
+                item("lui:stone_gen", 255 - 10001)
+        );
+        store.learnItems("skygen", skygen);
+        CrossBackendPalette palette = new CrossBackendPalette(store);
+
+        List<BlockPropertyData> blocks = palette.buildClientBlockProperties("hub", List.of(legacyBlock("hub:podium", 10000)));
+        List<ItemDefinition> clientItems = palette.buildClientItems("hub", List.of(item("minecraft:stone", 1), item("hub:podium", 255 - 10000)));
+
+        java.util.Map<String, Integer> ids = new java.util.HashMap<>();
+        for (BlockPropertyData block : blocks) {
+            ids.put(block.getName(), block.getProperties().getCompound("vanilla_block_data").getInt("block_id"));
+        }
+        assertEquals(10000, ids.get("hub:podium"), "the joining backend's own blocks never move");
+        assertEquals(3, new java.util.HashSet<>(ids.values()).size(), () -> "legacy ids must be unique: " + ids);
+        assertEquals(255 - ids.get("lui:auto_miner"), idOf(clientItems, "lui:auto_miner"));
+        assertEquals(255 - ids.get("lui:stone_gen"), idOf(clientItems, "lui:stone_gen"));
+        assertEquals(255 - 10000, idOf(clientItems, "hub:podium"));
+        ItemPaletteMapping mapping = palette.mappingFor("skygen", skygen);
+        assertEquals(idOf(clientItems, "lui:auto_miner"), mapping.backendSide().getDefinition(255 - 10000).getRuntimeId());
     }
 
     @Test

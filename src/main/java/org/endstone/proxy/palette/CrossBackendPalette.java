@@ -37,6 +37,8 @@ public final class CrossBackendPalette {
     private final BackendPaletteStore store;
     private List<ItemDefinition> clientItems;
     private List<BlockPropertyData> clientBlockProperties;
+    /** Other backends' custom blocks whose legacy block id had to move to stay unique, by name. */
+    private Map<String, Integer> movedBlockIds = Map.of();
     private NbtMap clientEntityIdentifiers;
     private final Set<String> sentEntityPropertyTypes = new HashSet<>();
     private final Set<String> reportedMissingItems = new HashSet<>();
@@ -68,9 +70,11 @@ public final class CrossBackendPalette {
      */
     public List<ItemDefinition> buildClientItems(String backendName, List<ItemDefinition> backendItems) {
         Map<String, ItemDefinition> union = new LinkedHashMap<>();
+        java.util.Set<Integer> usedRuntimeIds = new java.util.HashSet<>();
         int nextRuntimeId = 0;
         for (ItemDefinition item : backendItems) {
             union.put(item.getIdentifier(), item);
+            usedRuntimeIds.add(item.getRuntimeId());
             nextRuntimeId = Math.max(nextRuntimeId, item.getRuntimeId());
         }
 
@@ -81,11 +85,27 @@ public final class CrossBackendPalette {
                 if (union.containsKey(item.getIdentifier())) {
                     continue;
                 }
+                // A custom block's item is tied to its block by its id (255 - block id, so negative):
+                // the client only treats an item as something it can place when that link holds.
+                // Renumbering it makes every generator item a plain item the client refuses to place,
+                // and a block whose id was moved to stay unique needs its item moved with it.
+                if (isCustomBlockItem(item)) {
+                    Integer movedBlockId = movedBlockIds.get(item.getIdentifier());
+                    int linkedId = movedBlockId != null ? 255 - movedBlockId : item.getRuntimeId();
+                    if (usedRuntimeIds.add(linkedId)) {
+                        union.put(item.getIdentifier(), withRuntimeId(item, linkedId));
+                        added++;
+                        continue;
+                    }
+                }
                 if (nextRuntimeId >= MAX_ITEM_RUNTIME_ID) {
                     skipped++;
                     continue;
                 }
-                union.put(item.getIdentifier(), withRuntimeId(item, ++nextRuntimeId));
+                do {
+                    ++nextRuntimeId;
+                } while (!usedRuntimeIds.add(nextRuntimeId));
+                union.put(item.getIdentifier(), withRuntimeId(item, nextRuntimeId));
                 added++;
             }
         }
@@ -105,6 +125,10 @@ public final class CrossBackendPalette {
         }
         this.clientItems = List.copyOf(union.values());
         return clientItems;
+    }
+
+    private static boolean isCustomBlockItem(ItemDefinition item) {
+        return item.getRuntimeId() < 0;
     }
 
     private static ItemDefinition withRuntimeId(ItemDefinition source, int runtimeId) {
@@ -187,14 +211,56 @@ public final class CrossBackendPalette {
             List<BlockPropertyData> backendBlocks
     ) {
         Map<String, BlockPropertyData> union = new LinkedHashMap<>();
+        java.util.Set<Integer> usedBlockIds = new java.util.HashSet<>();
+        int highestBlockId = 0;
         for (BlockPropertyData block : backendBlocks) {
             union.put(block.getName(), block);
+            Integer id = legacyBlockId(block);
+            if (id != null) {
+                usedBlockIds.add(id);
+                highestBlockId = Math.max(highestBlockId, id);
+            }
         }
+        for (BackendPalette other : store.otherPalettes(backendName)) {
+            for (BlockPropertyData block : other.blockProperties()) {
+                Integer id = legacyBlockId(block);
+                if (id != null) {
+                    highestBlockId = Math.max(highestBlockId, id);
+                }
+            }
+        }
+        // Every backend numbers its custom blocks from 10000, and the client ties a block's item to
+        // that number (item id 255 - block id). Two blocks sharing one number leave both items
+        // pointing at an ambiguous block, and the client refuses to place either, so a block from
+        // another backend whose number is taken is given a free one here; its item follows in
+        // buildClientItems. Placed blocks are unaffected: they travel by hashed runtime id.
+        Map<String, Integer> moved = new LinkedHashMap<>();
         int before = union.size();
         for (BackendPalette other : store.otherPalettes(backendName)) {
             for (BlockPropertyData block : other.blockProperties()) {
-                union.putIfAbsent(block.getName(), block);
+                if (union.containsKey(block.getName())) {
+                    continue;
+                }
+                Integer id = legacyBlockId(block);
+                if (id != null && !usedBlockIds.add(id)) {
+                    int free = highestBlockId;
+                    do {
+                        free++;
+                    } while (!usedBlockIds.add(free));
+                    highestBlockId = free;
+                    moved.put(block.getName(), free);
+                    block = withLegacyBlockId(block, free);
+                }
+                union.put(block.getName(), block);
             }
+        }
+        this.movedBlockIds = Map.copyOf(moved);
+        if (!moved.isEmpty() && store.firstReportOf("blockids:" + backendName + ":" + moved.size())) {
+            System.out.printf(
+                    "Gave %d custom block(s) from other backends a free legacy id for a client joining %s, so "
+                            + "their items stay placeable.%n",
+                    moved.size(), backendName
+            );
         }
         int added = union.size() - before;
         if (added > 0 && store.firstReportOf("blocks:" + backendName + ":" + added)) {
@@ -206,6 +272,25 @@ public final class CrossBackendPalette {
         }
         this.clientBlockProperties = List.copyOf(union.values());
         return clientBlockProperties;
+    }
+
+    private static Integer legacyBlockId(BlockPropertyData block) {
+        if (block.getProperties() == null) {
+            return null;
+        }
+        Object vanilla = block.getProperties().get("vanilla_block_data");
+        if (vanilla instanceof NbtMap data && data.get("block_id") instanceof Number number) {
+            return number.intValue();
+        }
+        return null;
+    }
+
+    private static BlockPropertyData withLegacyBlockId(BlockPropertyData block, int blockId) {
+        NbtMap vanilla = block.getProperties().getCompound("vanilla_block_data");
+        NbtMap properties = block.getProperties().toBuilder()
+                .putCompound("vanilla_block_data", vanilla.toBuilder().putInt("block_id", blockId).build())
+                .build();
+        return new BlockPropertyData(block.getName(), properties);
     }
 
     public List<BlockPropertyData> clientBlockProperties() {
