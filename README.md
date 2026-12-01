@@ -214,9 +214,12 @@ and XUID, `/server` switches, failover, disconnect reasons, connect timeouts
 Two things behave differently in practice. A NetherNet backend that dies without a word is noticed
 when WebRTC's connectivity check expires, about 25 to 30 seconds, rather than after RakNet's shorter
 session timeout; failover starts then. And PowerNukkitX says goodbye on shutdown with a written
-"Server closed" message, which `failover.onBackendKick=auto` reads as a deliberate kick and passes
-through to the player instead of failing them over. Set `failover.onBackendKick=failover` if a
-PowerNukkitX restart should move its players rather than disconnect them.
+"Server closed" message instead of a bare shutdown reason. `failover.onBackendKick=auto` still fails
+its players over, because a kick whose whole text is a shutdown notice listed in
+`failover.shutdownKickMessages` (or that carries the `SHUTDOWN` reason) counts as the host going away.
+The defaults cover "Server closed", "Server restarting", "Server shutting down" and similar; colour
+codes, case and trailing punctuation are ignored, and only the whole message matches, so a ban that
+mentions a restart still stands. Add your own restart notices there, or set it empty to turn this off.
 
 **Network isolation for a NetherNet backend** covers two ports, not one: the TCP signaling port and
 the UDP media port (`network-settings.nethernet.udpPort` on PowerNukkitX; with `0` it shares the

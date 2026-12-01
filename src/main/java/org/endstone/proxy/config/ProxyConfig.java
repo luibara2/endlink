@@ -293,6 +293,7 @@ public record ProxyConfig(
         properties.setProperty("failover.fallbacks", "default");
         properties.setProperty("failover.onBackendKick",
                 BackendKickAction.AUTO.name().toLowerCase(java.util.Locale.ROOT));
+        properties.setProperty("failover.shutdownKickMessages", String.join(",", ShutdownKickMessages.DEFAULTS));
         properties.setProperty("protocolFault.action",
                 ProtocolFaultPolicy.Action.DISCONNECT.name().toLowerCase(java.util.Locale.ROOT));
         properties.setProperty("protocolFault.message", ProtocolFaultPolicy.DEFAULT_MESSAGE);
@@ -471,7 +472,12 @@ public record ProxyConfig(
         // saying anything is an outage worth rescuing from.
         BackendKickAction onBackendKick =
                 BackendKickAction.parse(properties.getProperty("failover.onBackendKick"));
-        return new FailoverConfig(enabled, fallbacks, backendFallbacks, protocolFault, onBackendKick);
+        // Some backends write a shutdown notice instead of skipping the message (PowerNukkitX: "Server
+        // closed"). Those texts decide nothing about the player, so under auto they fail over too.
+        ShutdownKickMessages shutdownKickMessages =
+                ShutdownKickMessages.parse(properties.getProperty("failover.shutdownKickMessages"));
+        return new FailoverConfig(enabled, fallbacks, backendFallbacks, protocolFault, onBackendKick,
+                shutdownKickMessages);
     }
 
     /**

@@ -57,6 +57,14 @@ public final class BackendFailover {
         return this.failoverConfig.onBackendKick().failsOver(backendSuppliedMessage);
     }
 
+    /**
+     * Whether a kick's text is a shutdown notice (see {@code failover.shutdownKickMessages}), which
+     * says the server is going away rather than anything about the player.
+     */
+    public boolean isShutdownKickMessage(CharSequence kickMessage) {
+        return this.failoverConfig.shutdownKickMessages().matches(kickMessage);
+    }
+
     /** Opened lazily so a proxy that never sees a fault never creates the file. */
     private synchronized ProtocolFaultLog protocolFaultLog() {
         if (this.protocolFaultLog == null) {

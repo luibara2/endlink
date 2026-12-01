@@ -32,6 +32,7 @@ import org.cloudburstmc.protocol.bedrock.packet.ClientCacheMissResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.CommandOutputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.DeathInfoPacket;
 import org.cloudburstmc.protocol.bedrock.packet.CompressedBiomeDefinitionListPacket;
+import org.cloudburstmc.protocol.bedrock.data.DisconnectFailReason;
 import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.EntityEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.EntityFallPacket;
@@ -3891,6 +3892,13 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             backendSuppliedMessage = !disconnect.isMessageSkipped()
                     && disconnect.getKickMessage() != null
                     && !disconnect.getKickMessage().toString().isBlank();
+            // A shutdown reason, or a message that is only a shutdown notice ("Server closed"), says
+            // the host is going away, not that this player was removed, whatever text came with it.
+            if (backendSuppliedMessage
+                    && (isShutdownReason(disconnect.getReason())
+                    || failover.isShutdownKickMessage(disconnect.getKickMessage()))) {
+                backendSuppliedMessage = false;
+            }
         } else if (packet instanceof UnknownPacket unknown && unknown.getPacketId() == DISCONNECT_PACKET_ID) {
             reason = "the server closed the connection";
             backendSuppliedMessage = false;
@@ -3950,6 +3958,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             this.pendingProtocolFault = ProtocolFault.fromViolation(
                     backendName, connection.clientLogin().authData().displayName(), violation);
         }
+    }
+
+    private static boolean isShutdownReason(DisconnectFailReason reason) {
+        return reason == DisconnectFailReason.SHUTDOWN;
     }
 
     private static CharSequence kickReason(DisconnectPacket disconnect) {

@@ -18,11 +18,22 @@ public record FailoverConfig(
         List<String> fallbacks,
         Map<String, List<String>> backendFallbacks,
         ProtocolFaultPolicy protocolFault,
-        BackendKickAction onBackendKick
+        BackendKickAction onBackendKick,
+        ShutdownKickMessages shutdownKickMessages
 ) {
     /** Keeps the many callers that predate the later components on their defaults. */
     public FailoverConfig(boolean enabled, List<String> fallbacks, Map<String, List<String>> backendFallbacks) {
         this(enabled, fallbacks, backendFallbacks, ProtocolFaultPolicy.defaults(), BackendKickAction.AUTO);
+    }
+
+    public FailoverConfig(
+            boolean enabled,
+            List<String> fallbacks,
+            Map<String, List<String>> backendFallbacks,
+            ProtocolFaultPolicy protocolFault,
+            BackendKickAction onBackendKick
+    ) {
+        this(enabled, fallbacks, backendFallbacks, protocolFault, onBackendKick, ShutdownKickMessages.defaults());
     }
 
     public FailoverConfig {
@@ -31,6 +42,9 @@ public record FailoverConfig(
         }
         if (onBackendKick == null) {
             onBackendKick = BackendKickAction.AUTO;
+        }
+        if (shutdownKickMessages == null) {
+            shutdownKickMessages = ShutdownKickMessages.defaults();
         }
         if (fallbacks == null) {
             throw new IllegalArgumentException("fallbacks cannot be null");
