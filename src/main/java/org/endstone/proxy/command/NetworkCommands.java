@@ -99,6 +99,42 @@ public final class NetworkCommands {
         }
     }
 
+    private volatile org.endstone.proxy.plugin.PluginManager pluginManager;
+
+    public void setPluginManager(org.endstone.proxy.plugin.PluginManager pluginManager) {
+        this.pluginManager = pluginManager;
+    }
+
+    public void addons(CommandSender sender, List<String> arguments) {
+        org.endstone.proxy.plugin.PluginManager manager = pluginManager;
+        if (manager == null) {
+            sender.sendMessage("Addons are not available on this proxy.");
+            return;
+        }
+        String action = arguments.isEmpty() ? "list" : arguments.get(0).toLowerCase(Locale.ROOT);
+        if (!action.equals("list") && arguments.size() < 2) {
+            sender.sendMessage("Usage: /addons list | load <file.jar> | unload <name> | reload <name>");
+            return;
+        }
+        String result;
+        switch (action) {
+            case "list" -> {
+                List<String> lines = manager.describe();
+                sender.sendMessage(lines.isEmpty() ? "No addons are loaded." : "Addons: " + String.join(", ", lines));
+                return;
+            }
+            case "load" -> result = manager.loadFile(arguments.get(1));
+            case "unload" -> result = manager.unload(arguments.get(1));
+            case "reload" -> result = manager.reload(arguments.get(1));
+            default -> result = "Usage: /addons list | load <file.jar> | unload <name> | reload <name>";
+        }
+        System.out.printf("%s ran addons %s: %s%n", sender.name(), String.join(" ", arguments), result);
+        sender.sendMessage(result);
+        if (onPermissionsChanged != null) {
+            onPermissionsChanged.run();
+        }
+    }
+
     public void glist(CommandSender sender) {
         if (connectedPlayers == null) {
             sender.sendMessage("The player list is unavailable.");

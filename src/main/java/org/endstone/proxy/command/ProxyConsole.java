@@ -89,6 +89,7 @@ public final class ProxyConsole {
             case "alert", "say" -> networkCommands.alert(sender, CommandArguments.remainder(trimmed));
             case "perm", "permission" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
+            case "addons", "plugins" -> networkCommands.addons(sender, arguments);
             case "stop", "end" -> {
                 sender.sendMessage("Stopping the proxy.");
                 shutdown.run();
@@ -110,6 +111,7 @@ public final class ProxyConsole {
         sender.sendMessage("perm info <player>         - what a player may do");
         sender.sendMessage("perm list                  - every runtime grant");
         sender.sendMessage("maintenance <on|off|status> - only allowed players may join");
+        sender.sendMessage("addons [list|load <file.jar>|unload <name>|reload <name>] - manage addons without a restart");
         sender.sendMessage("stop                       - shut the proxy down");
         for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
             sender.sendMessage(String.format("%-26s - %s (addon)", command.name(), command.description()));

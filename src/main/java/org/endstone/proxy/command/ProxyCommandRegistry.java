@@ -18,15 +18,21 @@ public final class ProxyCommandRegistry {
     }
 
     public static ProxyCommandRegistry defaults() {
-        java.util.List<ProxyCommand> all = new java.util.ArrayList<>(ProxyCommands.defaults());
-        for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
-            all.add(new ProxyCommand(command.name(), command.description()));
-        }
-        return new ProxyCommandRegistry(all);
+        return new ProxyCommandRegistry(ProxyCommands.defaults());
     }
 
     public Collection<ProxyCommand> commands() {
-        return commands.values();
+        java.util.List<org.endstone.proxy.plugin.PluginCommand> added = org.endstone.proxy.plugin.PluginHooks.commands();
+        if (added.isEmpty()) {
+            return commands.values();
+        }
+        java.util.List<ProxyCommand> all = new java.util.ArrayList<>(commands.values());
+        for (org.endstone.proxy.plugin.PluginCommand command : added) {
+            if (!commands.containsKey(command.name())) {
+                all.add(new ProxyCommand(command.name(), command.description()));
+            }
+        }
+        return all;
     }
 
     public Optional<ProxyCommand> find(String commandLine) {
@@ -34,7 +40,16 @@ public final class ProxyCommandRegistry {
         if (name.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.ofNullable(commands.get(name));
+        ProxyCommand builtIn = commands.get(name);
+        if (builtIn != null) {
+            return Optional.of(builtIn);
+        }
+        for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
+            if (command.name().equals(name)) {
+                return Optional.of(new ProxyCommand(command.name(), command.description()));
+            }
+        }
+        return Optional.empty();
     }
 
     /**

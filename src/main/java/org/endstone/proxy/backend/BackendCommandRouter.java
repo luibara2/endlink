@@ -64,6 +64,7 @@ public final class BackendCommandRouter {
             case "alert" -> networkCommands.alert(sender, CommandArguments.remainder(command.originalCommandLine()));
             case "perm" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
+            case "addons" -> networkCommands.addons(sender, arguments);
             default -> {
                 if (!org.endstone.proxy.plugin.PluginHooks.runCommand(sender, name, command.originalCommandLine())) {
                     sender.sendMessage("Unknown proxy command: " + name);

@@ -560,6 +560,16 @@ public final class Greeter implements EndlinkPlugin, PlayerListener {
 }
 ```
 
+### Changing addons without a restart (since 0.7.0)
+
+`addons list`, `addons load <file.jar>`, `addons unload <name>` and `addons reload <name>` work from the
+console and in game (administrators only). Replace the jar in `plugins/`, run `addons reload <name>`,
+and players stay connected. Endlink shuts the old version down (its `onDisable`, scheduler, listeners
+and commands) before the new one starts. Addons that add protocol translation, a trusted listener or a
+player frontend, such as ViaEndlink, are refused and still need a proxy restart. A changed command shows
+up in autocomplete when a player next joins or switches; it works at once. If an unloaded version is
+still in memory five minutes later, the console says so.
+
 A real example is an AFK mover addon: it watches input packets,
 warns idle players with titles and sounds, moves them to an AFK backend and sends them back where
 they came from.

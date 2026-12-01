@@ -206,6 +206,19 @@ public final class AvailableCommandsInjector {
                             fixedEnumParameter("node", "ProxyPermNodes", permissionNodes(), true)
                     })
             };
+            case "addons" -> freeTextType == null
+                    ? new CommandOverloadData[]{new CommandOverloadData(false, new CommandParamData[]{
+                            fixedEnumParameter("action", "ProxyAddonActions", List.of("list", "load", "unload", "reload"), true)
+                    })}
+                    : new CommandOverloadData[]{
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    fixedEnumParameter("action", "ProxyAddonActions", List.of("list", "load", "unload", "reload"), true)
+                            }),
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    fixedEnumParameter("action", "ProxyAddonActionsNamed", List.of("load", "unload", "reload"), false),
+                                    freeTextParameter("name", freeTextType)
+                            })
+                    };
             case "maintenance" -> new CommandOverloadData[]{
                     new CommandOverloadData(false, new CommandParamData[]{
                             fixedEnumParameter("action", "ProxyMaintenanceActions", MAINTENANCE_ACTIONS, true)

@@ -271,6 +271,7 @@ public final class BedrockProxyListener {
                 playerEnum::broadcast
         );
         networkCommands.setLoginGate(loginGate);
+        networkCommands.setPluginManager(pluginManager);
         networkCommandsRef = networkCommands;
         org.endstone.proxy.plugin.PluginHooks.bind(backendDirectory, backendConnector.switcher(), permissions);
         runtimeBackendDirectory = backendDirectory;

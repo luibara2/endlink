@@ -20,10 +20,10 @@ public final class LoginGate {
 
     private final MaintenanceConfig maintenance;
     private final AtomicBoolean maintenanceEnabled;
-    private final List<PluginManager.NamedLoginCheck> checks;
+    private final java.util.function.Supplier<List<PluginManager.NamedLoginCheck>> checks;
     private final BiPredicate<String, String> isAdmin;
-    private final List<PluginManager.NamedJoinListener> joinListeners;
-    private final ExecutorService joinExecutor;
+    private final java.util.function.Supplier<List<PluginManager.NamedJoinListener>> joinListeners;
+    private ExecutorService joinExecutor;
 
     public LoginGate(MaintenanceConfig maintenance, List<PluginManager.NamedLoginCheck> checks, BiPredicate<String, String> isAdmin) {
         this(maintenance, checks, isAdmin, List.of());
@@ -35,16 +35,37 @@ public final class LoginGate {
             BiPredicate<String, String> isAdmin,
             List<PluginManager.NamedJoinListener> joinListeners
     ) {
-        this.joinListeners = joinListeners == null ? List.of() : List.copyOf(joinListeners);
-        this.joinExecutor = this.joinListeners.isEmpty() ? null : Executors.newSingleThreadExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "endlink-addon-joins");
-            thread.setDaemon(true);
-            return thread;
-        });
+        this(maintenance, fixed(checks), isAdmin, fixed(joinListeners), true);
+    }
+
+    private LoginGate(
+            MaintenanceConfig maintenance,
+            java.util.function.Supplier<List<PluginManager.NamedLoginCheck>> checks,
+            BiPredicate<String, String> isAdmin,
+            java.util.function.Supplier<List<PluginManager.NamedJoinListener>> joinListeners,
+            boolean ignored
+    ) {
+        this.joinListeners = joinListeners;
         this.maintenance = maintenance == null ? MaintenanceConfig.disabled() : maintenance;
         this.maintenanceEnabled = new AtomicBoolean(this.maintenance.enabled());
-        this.checks = checks == null ? List.of() : List.copyOf(checks);
+        this.checks = checks;
         this.isAdmin = isAdmin == null ? (xuid, name) -> false : isAdmin;
+    }
+
+    private static <T> java.util.function.Supplier<List<T>> fixed(List<T> list) {
+        List<T> copy = list == null ? List.of() : List.copyOf(list);
+        return () -> copy;
+    }
+
+    private synchronized ExecutorService joinExecutor() {
+        if (joinExecutor == null) {
+            joinExecutor = Executors.newSingleThreadExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "endlink-addon-joins");
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+        return joinExecutor;
     }
 
     public static LoginGate open() {
@@ -52,11 +73,15 @@ public final class LoginGate {
     }
 
     public static LoginGate of(MaintenanceConfig maintenance, PluginManager plugins, ProxyPermissions permissions) {
+        if (plugins == null) {
+            return new LoginGate(maintenance, List.of(), permissions == null ? null : permissions::isAdmin, List.of());
+        }
         return new LoginGate(
                 maintenance,
-                plugins == null ? List.of() : plugins.loginChecks(),
+                plugins::loginChecks,
                 permissions == null ? null : permissions::isAdmin,
-                plugins == null ? List.of() : plugins.joinListeners()
+                plugins::joinListeners,
+                true
         );
     }
 
@@ -80,12 +105,16 @@ public final class LoginGate {
     }
 
     public void joined(PlayerJoin join) {
-        if (joinExecutor == null || join == null) {
+        if (join == null) {
+            return;
+        }
+        List<PluginManager.NamedJoinListener> listeners = joinListeners.get();
+        if (listeners.isEmpty()) {
             return;
         }
         try {
-            joinExecutor.execute(() -> {
-                for (PluginManager.NamedJoinListener named : joinListeners) {
+            joinExecutor().execute(() -> {
+                for (PluginManager.NamedJoinListener named : listeners) {
                     try {
                         named.listener().joined(join);
                     } catch (Exception | LinkageError exception) {
@@ -102,7 +131,7 @@ public final class LoginGate {
         if (maintenanceEnabled.get() && !mayJoinDuringMaintenance(attempt.xuid(), attempt.name())) {
             return Optional.of(maintenance.message());
         }
-        for (PluginManager.NamedLoginCheck named : checks) {
+        for (PluginManager.NamedLoginCheck named : checks.get()) {
             LoginDecision decision;
             try {
                 decision = named.check().check(attempt);

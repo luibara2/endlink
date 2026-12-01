@@ -56,6 +56,8 @@ public final class PluginManager {
     private final List<NamedPlayerListener> playerListeners = new ArrayList<>();
     private final List<NamedCommand> commands = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
+    private PluginRuntime readyRuntime;
+    private java.util.concurrent.ScheduledExecutorService leakChecks;
 
     public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
     }
@@ -75,7 +77,8 @@ public final class PluginManager {
     public record NamedCommand(String pluginName, PluginCommand command) {
     }
 
-    private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader) {
+    private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader, Path jar,
+                                boolean reloadable) {
     }
 
     public PluginManager(Path pluginsDirectory, ProxyConfig proxyConfig) {
@@ -87,23 +90,23 @@ public final class PluginManager {
         return List.copyOf(protocolUpgrades);
     }
 
-    public List<NamedLoginCheck> loginChecks() {
+    public synchronized List<NamedLoginCheck> loginChecks() {
         return List.copyOf(loginChecks);
     }
 
-    public List<NamedJoinListener> joinListeners() {
+    public synchronized List<NamedJoinListener> joinListeners() {
         return List.copyOf(joinListeners);
     }
 
-    public List<NamedPacketListener> packetListeners() {
+    public synchronized List<NamedPacketListener> packetListeners() {
         return List.copyOf(packetListeners);
     }
 
-    public List<NamedPlayerListener> playerListeners() {
+    public synchronized List<NamedPlayerListener> playerListeners() {
         return List.copyOf(playerListeners);
     }
 
-    public List<NamedCommand> commands() {
+    public synchronized List<NamedCommand> commands() {
         return List.copyOf(commands);
     }
 
@@ -112,7 +115,7 @@ public final class PluginManager {
     }
 
     /** Discovers and enables every addon. Contributions are collected but nothing is bound yet. */
-    public void enableAll() {
+    public synchronized void enableAll() {
         if (pluginsDirectory == null) {
             return;
         }
@@ -146,14 +149,14 @@ public final class PluginManager {
         }
     }
 
-    private void load(Path jar) throws Exception {
+    private LoadedPlugin load(Path jar) throws Exception {
         String name;
         String mainClass;
         try (JarFile jarFile = new JarFile(jar.toFile())) {
             var entry = jarFile.getEntry(DESCRIPTOR);
             if (entry == null) {
                 // Not an addon. Someone's unrelated jar in the folder is not an error.
-                return;
+                return null;
             }
             Properties descriptor = new Properties();
             try (InputStream input = jarFile.getInputStream(entry)) {
@@ -165,7 +168,11 @@ public final class PluginManager {
         if (name.isEmpty() || mainClass.isEmpty()) {
             System.out.printf("Addon %s has an %s without both 'name' and 'main'; skipped.%n",
                     jar.getFileName(), DESCRIPTOR);
-            return;
+            return null;
+        }
+        if (find(name) != null) {
+            System.out.printf("Addon %s from %s is already loaded; skipped.%n", name, jar.getFileName());
+            return null;
         }
 
         // Parent is this classloader on purpose: an addon is written against the proxy's API and has
@@ -179,7 +186,7 @@ public final class PluginManager {
         if (!(instance instanceof EndlinkPlugin plugin)) {
             classLoader.close();
             System.out.printf("Addon %s: %s does not implement EndlinkPlugin; skipped.%n", name, mainClass);
-            return;
+            return null;
         }
 
         Path dataFolder = pluginsDirectory.resolve(name);
@@ -214,8 +221,172 @@ public final class PluginManager {
             }
             throw new IllegalStateException(throwable);
         }
-        plugins.add(new LoadedPlugin(name, plugin, classLoader));
+        boolean reloadable = protocolUpgrades.size() == protocolUpgradeCount
+                && trustedListeners.size() == trustedListenerCount;
+        LoadedPlugin loaded = new LoadedPlugin(name, plugin, classLoader, jar, reloadable);
+        plugins.add(loaded);
         System.out.printf("Enabled addon %s.%n", name);
+        return loaded;
+    }
+
+    private LoadedPlugin find(String name) {
+        for (LoadedPlugin loaded : plugins) {
+            if (loaded.name().equalsIgnoreCase(name)) {
+                return loaded;
+            }
+        }
+        return null;
+    }
+
+    public synchronized List<String> describe() {
+        List<String> lines = new ArrayList<>();
+        for (LoadedPlugin loaded : plugins) {
+            lines.add(loaded.name() + " (" + loaded.jar().getFileName() + ", "
+                    + (reloadRefusal(loaded) == null ? "reloadable" : "restart only") + ")");
+        }
+        return lines;
+    }
+
+    private String reloadRefusal(LoadedPlugin loaded) {
+        if (!loaded.reloadable()) {
+            return loaded.name() + " adds protocol translation or a listener, which only a proxy restart can change";
+        }
+        ScopedPluginRuntime runtime = pluginRuntimes.get(loaded);
+        if (runtime != null && runtime.frontends.hasAcceptors()) {
+            return loaded.name() + " runs a player frontend, which only a proxy restart can change";
+        }
+        return null;
+    }
+
+    public synchronized String unload(String name) {
+        LoadedPlugin loaded = find(name);
+        if (loaded == null) {
+            return "No addon named " + name + " is loaded.";
+        }
+        String refusal = reloadRefusal(loaded);
+        if (refusal != null) {
+            return "Refused: " + refusal + ".";
+        }
+        ScopedPluginRuntime runtime = pluginRuntimes.remove(loaded);
+        if (runtime != null) {
+            runtime.close();
+        }
+        try {
+            loaded.plugin().onDisable();
+        } catch (Throwable throwable) {
+            System.out.printf("Addon %s failed while disabling: %s.%n", loaded.name(), throwable);
+        }
+        String pluginName = loaded.name();
+        loginChecks.removeIf(entry -> entry.pluginName().equals(pluginName));
+        joinListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
+        packetListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
+        playerListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
+        commands.removeIf(entry -> entry.pluginName().equals(pluginName));
+        plugins.remove(loaded);
+        PluginHooks.install(this);
+        try {
+            loaded.classLoader().close();
+        } catch (IOException ignored) {
+        }
+        watchForLeak(pluginName, loaded.classLoader());
+        System.out.printf("Disabled addon %s.%n", pluginName);
+        return "Unloaded " + pluginName + ".";
+    }
+
+    public synchronized String loadFile(String fileName) {
+        if (pluginsDirectory == null) {
+            return "There is no plugins directory.";
+        }
+        if (fileName == null || fileName.isBlank() || fileName.contains("/") || fileName.contains("\\")
+                || fileName.contains("..") || !fileName.toLowerCase(java.util.Locale.ROOT).endsWith(".jar")) {
+            return "Give the file name of a .jar in plugins/, for example MyAddon.jar.";
+        }
+        Path jar = pluginsDirectory.resolve(fileName);
+        if (!Files.isRegularFile(jar)) {
+            return "There is no plugins/" + fileName + ".";
+        }
+        return enableAtRuntime(jar);
+    }
+
+    public synchronized String reload(String name) {
+        LoadedPlugin loaded = find(name);
+        if (loaded == null) {
+            return "No addon named " + name + " is loaded.";
+        }
+        String refusal = reloadRefusal(loaded);
+        if (refusal != null) {
+            return "Refused: " + refusal + ".";
+        }
+        Path jar = loaded.jar();
+        String unloaded = unload(loaded.name());
+        if (!Files.isRegularFile(jar)) {
+            return unloaded + " Its jar " + jar.getFileName() + " is gone, so nothing was loaded again.";
+        }
+        return enableAtRuntime(jar);
+    }
+
+    private String enableAtRuntime(Path jar) {
+        LoadedPlugin loaded;
+        try {
+            loaded = load(jar);
+        } catch (Throwable throwable) {
+            PluginHooks.install(this);
+            return "Could not load " + jar.getFileName() + ": " + throwable;
+        }
+        if (loaded == null) {
+            return jar.getFileName() + " was not loaded (not an addon, or an addon with that name is already loaded).";
+        }
+        if (!loaded.reloadable()) {
+            protocolUpgrades.removeIf(upgrade -> upgrade.translator().getClass().getClassLoader() == loaded.classLoader());
+            trustedListeners.removeIf(spec -> spec.getClass().getClassLoader() == loaded.classLoader());
+            String name = loaded.name();
+            plugins.remove(loaded);
+            try {
+                loaded.plugin().onDisable();
+            } catch (Throwable ignored) {
+            }
+            loginChecks.removeIf(entry -> entry.pluginName().equals(name));
+            joinListeners.removeIf(entry -> entry.pluginName().equals(name));
+            packetListeners.removeIf(entry -> entry.pluginName().equals(name));
+            playerListeners.removeIf(entry -> entry.pluginName().equals(name));
+            commands.removeIf(entry -> entry.pluginName().equals(name));
+            try {
+                loaded.classLoader().close();
+            } catch (IOException ignored) {
+            }
+            PluginHooks.install(this);
+            return "Refused: " + name + " adds protocol translation or a listener; put it in plugins/ and restart the proxy.";
+        }
+        PluginHooks.install(this);
+        if (readyRuntime != null) {
+            ScopedPluginRuntime scopedRuntime = new ScopedPluginRuntime(readyRuntime, loaded.name());
+            pluginRuntimes.put(loaded, scopedRuntime);
+            try {
+                loaded.plugin().onProxyReady(scopedRuntime);
+            } catch (Throwable throwable) {
+                System.out.printf("Addon %s failed to start: %s.%n", loaded.name(), throwable);
+                unload(loaded.name());
+                return "Loaded " + loaded.name() + " but it failed to start and was unloaded again: " + throwable;
+            }
+        }
+        return "Loaded " + loaded.name() + " from " + jar.getFileName() + ".";
+    }
+
+    private void watchForLeak(String name, ClassLoader loader) {
+        java.lang.ref.WeakReference<ClassLoader> reference = new java.lang.ref.WeakReference<>(loader);
+        if (leakChecks == null) {
+            leakChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+                Thread thread = new Thread(runnable, "endlink-addon-leak-check");
+                thread.setDaemon(true);
+                return thread;
+            });
+        }
+        leakChecks.schedule(() -> {
+            if (reference.get() != null) {
+                System.out.printf("Note: the old version of addon %s may still be in memory 5 minutes after unloading"
+                        + " (a thread or reference it left behind). A proxy restart frees it.%n", name);
+            }
+        }, 5, java.util.concurrent.TimeUnit.MINUTES);
     }
 
     /** Tells every enabled addon that the listeners are up. */
@@ -230,10 +401,11 @@ public final class PluginManager {
     }
 
     /** Tells every enabled addon that listeners and direct runtime services are ready. */
-    public void proxyReady(PluginRuntime runtime) {
+    public synchronized void proxyReady(PluginRuntime runtime) {
         if (runtime == null) {
             throw new IllegalArgumentException("runtime cannot be null");
         }
+        readyRuntime = runtime;
         for (LoadedPlugin loaded : plugins) {
             ScopedPluginRuntime previous = pluginRuntimes.remove(loaded);
             if (previous != null) {
@@ -255,7 +427,7 @@ public final class PluginManager {
     }
 
     /** Disables addons in reverse enable order. Never throws. */
-    public void disableAll() {
+    public synchronized void disableAll() {
         for (int i = plugins.size() - 1; i >= 0; i--) {
             LoadedPlugin loaded = plugins.get(i);
             ScopedPluginRuntime runtime = pluginRuntimes.remove(loaded);
@@ -276,6 +448,10 @@ public final class PluginManager {
         plugins.clear();
         pluginRuntimes.clear();
         PluginHooks.clear();
+        if (leakChecks != null) {
+            leakChecks.shutdownNow();
+            leakChecks = null;
+        }
     }
 
     public boolean isEmpty() {
@@ -441,6 +617,10 @@ public final class PluginManager {
         private final FrontendService delegate;
         private final Set<TrackedFrontendAcceptor> acceptors = new LinkedHashSet<>();
         private boolean closed;
+
+        synchronized boolean hasAcceptors() {
+            return !acceptors.isEmpty();
+        }
 
         private ScopedFrontendService(FrontendService delegate) {
             if (delegate == null) {

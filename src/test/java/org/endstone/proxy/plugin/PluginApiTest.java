@@ -94,6 +94,53 @@ class PluginApiTest {
     }
 
     @Test
+    void anAddonCanBeUnloadedLoadedAndReloadedWhileRunning() throws Exception {
+        Path plugins = Files.createTempDirectory("endlink-plugins");
+        writeAddonJar(plugins.resolve("Api.jar"), "Api", ApiPlugin.class);
+        PluginManager manager = new PluginManager(plugins, ProxyConfig.from(new Properties()));
+        manager.enableAll();
+        PluginHooks.install(manager);
+        manager.proxyReady(new PluginRuntime() {
+            @Override
+            public org.endstone.proxy.frontend.FrontendService frontends() {
+                return descriptor -> null;
+            }
+        });
+        assertTrue(PluginHooks.isPluginCommand("hello"));
+        assertTrue(manager.describe().get(0).contains("reloadable"));
+
+        assertTrue(manager.unload("api").startsWith("Unloaded"));
+        assertFalse(PluginHooks.isPluginCommand("hello"), "an unloaded addon's commands are gone");
+        assertTrue(manager.packetListeners().isEmpty());
+        assertTrue(ProxyCommandRegistry.defaults().find("hello").isEmpty());
+
+        assertTrue(manager.loadFile("Api.jar").startsWith("Loaded Api"));
+        assertTrue(PluginHooks.isPluginCommand("hello"));
+        assertTrue(ProxyCommandRegistry.defaults().find("hello").isPresent(), "a loaded addon's command is routed at once");
+
+        assertTrue(manager.reload("Api").startsWith("Loaded Api"));
+        assertEquals(1, manager.commands().size(), "a reload does not leave the old registrations behind");
+        assertEquals(1, manager.packetListeners().size());
+
+        assertTrue(manager.loadFile("../evil.jar").startsWith("Give the file name"));
+        assertTrue(manager.loadFile("Api.jar").contains("was not loaded"), "the same addon cannot be loaded twice");
+        manager.disableAll();
+    }
+
+    @Test
+    void anAddonWithAProtocolContributionIsNeverHotReloaded() throws Exception {
+        Path plugins = Files.createTempDirectory("endlink-plugins");
+        writeAddonJar(plugins.resolve("Edge.jar"), "Edge", PluginManagerTest.ContributingPlugin.class);
+        PluginManager manager = new PluginManager(plugins, ProxyConfig.from(new Properties()));
+        manager.enableAll();
+
+        assertTrue(manager.unload("Edge").startsWith("Refused"));
+        assertTrue(manager.reload("Edge").startsWith("Refused"));
+        assertTrue(manager.describe().get(0).contains("restart only"));
+        manager.disableAll();
+    }
+
+    @Test
     void aCancelledPacketEventStaysCancelled() {
         PacketEvent event = new PacketEvent(null, null, "hub");
         assertFalse(event.isCancelled());
