@@ -3,10 +3,16 @@ package org.endstone.proxy.login;
 import org.endstone.proxy.config.MaintenanceConfig;
 import org.endstone.proxy.plugin.LoginAttempt;
 import org.endstone.proxy.plugin.LoginDecision;
+import org.endstone.proxy.plugin.PlayerJoin;
 import org.endstone.proxy.plugin.PluginManager;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.Properties;
 import java.util.Set;
 
@@ -80,5 +86,33 @@ class LoginGateTest {
         assertTrue(config.allows("", "Luibara2"));
         assertTrue(config.allows("2535459084817261", "x"));
         assertFalse(config.allowAdmins());
+    }
+
+    @Test
+    void joinListenersGetClientDataOffTheCallerThreadAndAFailingOneDoesNotStopTheRest() throws Exception {
+        List<String> seen = new CopyOnWriteArrayList<>();
+        CountDownLatch done = new CountDownLatch(1);
+        Thread caller = Thread.currentThread();
+        List<PluginManager.NamedJoinListener> listeners = List.of(
+                new PluginManager.NamedJoinListener("broken", j -> {
+                    throw new IllegalStateException("boom");
+                }),
+                new PluginManager.NamedJoinListener("log", j -> {
+                    if (Thread.currentThread() != caller) {
+                        seen.add(j.name() + "|" + j.string("DeviceModel") + "|" + j.string("Missing"));
+                    }
+                    done.countDown();
+                })
+        );
+        LoginGate gate = new LoginGate(MaintenanceConfig.disabled(), List.of(), null, listeners);
+        gate.joined(new PlayerJoin("Steve", "1", UUID.randomUUID(), "1.2.3.4:5", "1.26.65", 2225, false,
+                Map.of("DeviceModel", "Pixel 9", "DeviceOS", 1)));
+        assertTrue(done.await(5, TimeUnit.SECONDS));
+        assertEquals(List.of("Steve|Pixel 9|"), seen);
+    }
+
+    @Test
+    void joinedWithoutListenersDoesNothing() {
+        LoginGate.open().joined(new PlayerJoin("Steve", "1", UUID.randomUUID(), "", "", 0, false, null));
     }
 }

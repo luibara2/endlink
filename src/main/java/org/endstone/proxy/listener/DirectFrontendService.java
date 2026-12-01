@@ -354,6 +354,16 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                         identity.principalId(),
                         request.clientAddress()
                 );
+                loginGate.joined(new org.endstone.proxy.plugin.PlayerJoin(
+                        identity.displayName(),
+                        "",
+                        request.identity().accountId(),
+                        String.valueOf(request.clientAddress()),
+                        connection.clientLogin().gameVersion(),
+                        descriptor.canonicalProtocol().protocolVersion(),
+                        true,
+                        connection.clientLogin().skinData()
+                ));
                 return accepted;
             } catch (Throwable throwable) {
                 if (connection != null) {

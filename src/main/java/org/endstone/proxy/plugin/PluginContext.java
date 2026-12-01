@@ -47,4 +47,8 @@ public interface PluginContext {
     default void addLoginCheck(LoginCheck check) {
         throw new UnsupportedOperationException("this proxy does not support login checks");
     }
+
+    default void addJoinListener(PlayerJoinListener listener) {
+        throw new UnsupportedOperationException("this proxy does not support join listeners");
+    }
 }

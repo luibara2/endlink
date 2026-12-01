@@ -260,6 +260,16 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
                     BedrockRelease.describe(clientLogin.gameVersion()),
                     clientLogin.isJavaEdition() ? " (a bridged edition)" : ""
             );
+            loginGate.joined(new org.endstone.proxy.plugin.PlayerJoin(
+                    clientLogin.authData().displayName(),
+                    clientLogin.authData().xuid(),
+                    clientLogin.authData().identity(),
+                    String.valueOf(connection.clientAddress()),
+                    clientLogin.gameVersion(),
+                    session.clientCodec().getProtocolVersion(),
+                    clientLogin.isJavaEdition(),
+                    clientLogin.skinData()
+            ));
 
             ServerToClientHandshakePacket handshake = new ServerToClientHandshakePacket();
             handshake.setJwt(BedrockCrypto.handshakeJwt(keyPair, token));

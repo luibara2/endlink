@@ -51,12 +51,16 @@ public final class PluginManager {
     private final List<ProtocolUpgrade> protocolUpgrades = new ArrayList<>();
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
     private final List<NamedLoginCheck> loginChecks = new ArrayList<>();
+    private final List<NamedJoinListener> joinListeners = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
 
     public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
     }
 
     public record NamedLoginCheck(String pluginName, LoginCheck check) {
+    }
+
+    public record NamedJoinListener(String pluginName, PlayerJoinListener listener) {
     }
 
     private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader) {
@@ -73,6 +77,10 @@ public final class PluginManager {
 
     public List<NamedLoginCheck> loginChecks() {
         return List.copyOf(loginChecks);
+    }
+
+    public List<NamedJoinListener> joinListeners() {
+        return List.copyOf(joinListeners);
     }
 
     public List<TrustedListenerSpec> trustedListeners() {
@@ -154,11 +162,15 @@ public final class PluginManager {
         Files.createDirectories(dataFolder);
         int protocolUpgradeCount = protocolUpgrades.size();
         int trustedListenerCount = trustedListeners.size();
+        int loginCheckCount = loginChecks.size();
+        int joinListenerCount = joinListeners.size();
         try {
             plugin.onEnable(new Context(name, dataFolder));
         } catch (Throwable throwable) {
             protocolUpgrades.subList(protocolUpgradeCount, protocolUpgrades.size()).clear();
             trustedListeners.subList(trustedListenerCount, trustedListeners.size()).clear();
+            loginChecks.subList(loginCheckCount, loginChecks.size()).clear();
+            joinListeners.subList(joinListenerCount, joinListeners.size()).clear();
             try {
                 classLoader.close();
             } catch (IOException closeFailure) {
@@ -279,6 +291,14 @@ public final class PluginManager {
                 throw new IllegalArgumentException("check cannot be null");
             }
             loginChecks.add(new NamedLoginCheck(name, check));
+        }
+
+        @Override
+        public void addJoinListener(PlayerJoinListener listener) {
+            if (listener == null) {
+                throw new IllegalArgumentException("listener cannot be null");
+            }
+            joinListeners.add(new NamedJoinListener(name, listener));
         }
     }
 

@@ -4,10 +4,14 @@ import org.endstone.proxy.config.MaintenanceConfig;
 import org.endstone.proxy.permission.ProxyPermissions;
 import org.endstone.proxy.plugin.LoginAttempt;
 import org.endstone.proxy.plugin.LoginDecision;
+import org.endstone.proxy.plugin.PlayerJoin;
 import org.endstone.proxy.plugin.PluginManager;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiPredicate;
 
@@ -18,8 +22,25 @@ public final class LoginGate {
     private final AtomicBoolean maintenanceEnabled;
     private final List<PluginManager.NamedLoginCheck> checks;
     private final BiPredicate<String, String> isAdmin;
+    private final List<PluginManager.NamedJoinListener> joinListeners;
+    private final ExecutorService joinExecutor;
 
     public LoginGate(MaintenanceConfig maintenance, List<PluginManager.NamedLoginCheck> checks, BiPredicate<String, String> isAdmin) {
+        this(maintenance, checks, isAdmin, List.of());
+    }
+
+    public LoginGate(
+            MaintenanceConfig maintenance,
+            List<PluginManager.NamedLoginCheck> checks,
+            BiPredicate<String, String> isAdmin,
+            List<PluginManager.NamedJoinListener> joinListeners
+    ) {
+        this.joinListeners = joinListeners == null ? List.of() : List.copyOf(joinListeners);
+        this.joinExecutor = this.joinListeners.isEmpty() ? null : Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "endlink-addon-joins");
+            thread.setDaemon(true);
+            return thread;
+        });
         this.maintenance = maintenance == null ? MaintenanceConfig.disabled() : maintenance;
         this.maintenanceEnabled = new AtomicBoolean(this.maintenance.enabled());
         this.checks = checks == null ? List.of() : List.copyOf(checks);
@@ -34,7 +55,8 @@ public final class LoginGate {
         return new LoginGate(
                 maintenance,
                 plugins == null ? List.of() : plugins.loginChecks(),
-                permissions == null ? null : permissions::isAdmin
+                permissions == null ? null : permissions::isAdmin,
+                plugins == null ? List.of() : plugins.joinListeners()
         );
     }
 
@@ -55,6 +77,25 @@ public final class LoginGate {
             return true;
         }
         return maintenance.allowAdmins() && isAdmin.test(xuid, name);
+    }
+
+    public void joined(PlayerJoin join) {
+        if (joinExecutor == null || join == null) {
+            return;
+        }
+        try {
+            joinExecutor.execute(() -> {
+                for (PluginManager.NamedJoinListener named : joinListeners) {
+                    try {
+                        named.listener().joined(join);
+                    } catch (Exception | LinkageError exception) {
+                        System.out.printf("[%s] join listener failed for %s: %s%n",
+                                named.pluginName(), join.name(), exception);
+                    }
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+        }
     }
 
     public Optional<String> refusal(LoginAttempt attempt) {
