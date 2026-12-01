@@ -18,7 +18,11 @@ public final class ProxyCommandRegistry {
     }
 
     public static ProxyCommandRegistry defaults() {
-        return new ProxyCommandRegistry(ProxyCommands.defaults());
+        java.util.List<ProxyCommand> all = new java.util.ArrayList<>(ProxyCommands.defaults());
+        for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
+            all.add(new ProxyCommand(command.name(), command.description()));
+        }
+        return new ProxyCommandRegistry(all);
     }
 
     public Collection<ProxyCommand> commands() {

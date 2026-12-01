@@ -52,6 +52,9 @@ public final class PluginManager {
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
     private final List<NamedLoginCheck> loginChecks = new ArrayList<>();
     private final List<NamedJoinListener> joinListeners = new ArrayList<>();
+    private final List<NamedPacketListener> packetListeners = new ArrayList<>();
+    private final List<NamedPlayerListener> playerListeners = new ArrayList<>();
+    private final List<NamedCommand> commands = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
 
     public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
@@ -61,6 +64,15 @@ public final class PluginManager {
     }
 
     public record NamedJoinListener(String pluginName, PlayerJoinListener listener) {
+    }
+
+    public record NamedPacketListener(String pluginName, PacketListener listener) {
+    }
+
+    public record NamedPlayerListener(String pluginName, PlayerListener listener) {
+    }
+
+    public record NamedCommand(String pluginName, PluginCommand command) {
     }
 
     private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader) {
@@ -81,6 +93,18 @@ public final class PluginManager {
 
     public List<NamedJoinListener> joinListeners() {
         return List.copyOf(joinListeners);
+    }
+
+    public List<NamedPacketListener> packetListeners() {
+        return List.copyOf(packetListeners);
+    }
+
+    public List<NamedPlayerListener> playerListeners() {
+        return List.copyOf(playerListeners);
+    }
+
+    public List<NamedCommand> commands() {
+        return List.copyOf(commands);
     }
 
     public List<TrustedListenerSpec> trustedListeners() {
@@ -164,6 +188,9 @@ public final class PluginManager {
         int trustedListenerCount = trustedListeners.size();
         int loginCheckCount = loginChecks.size();
         int joinListenerCount = joinListeners.size();
+        int packetListenerCount = packetListeners.size();
+        int playerListenerCount = playerListeners.size();
+        int commandCount = commands.size();
         try {
             plugin.onEnable(new Context(name, dataFolder));
         } catch (Throwable throwable) {
@@ -171,6 +198,9 @@ public final class PluginManager {
             trustedListeners.subList(trustedListenerCount, trustedListeners.size()).clear();
             loginChecks.subList(loginCheckCount, loginChecks.size()).clear();
             joinListeners.subList(joinListenerCount, joinListeners.size()).clear();
+            packetListeners.subList(packetListenerCount, packetListeners.size()).clear();
+            playerListeners.subList(playerListenerCount, playerListeners.size()).clear();
+            commands.subList(commandCount, commands.size()).clear();
             try {
                 classLoader.close();
             } catch (IOException closeFailure) {
@@ -211,7 +241,7 @@ public final class PluginManager {
             }
             ScopedPluginRuntime scopedRuntime = null;
             try {
-                scopedRuntime = new ScopedPluginRuntime(runtime);
+                scopedRuntime = new ScopedPluginRuntime(runtime, loaded.name());
                 pluginRuntimes.put(loaded, scopedRuntime);
                 loaded.plugin().onProxyReady(scopedRuntime);
             } catch (Throwable throwable) {
@@ -245,6 +275,7 @@ public final class PluginManager {
         }
         plugins.clear();
         pluginRuntimes.clear();
+        PluginHooks.clear();
     }
 
     public boolean isEmpty() {
@@ -300,13 +331,56 @@ public final class PluginManager {
             }
             joinListeners.add(new NamedJoinListener(name, listener));
         }
+
+        @Override
+        public void addPacketListener(PacketListener listener) {
+            if (listener == null) {
+                throw new IllegalArgumentException("listener cannot be null");
+            }
+            packetListeners.add(new NamedPacketListener(name, listener));
+        }
+
+        @Override
+        public void addPlayerListener(PlayerListener listener) {
+            if (listener == null) {
+                throw new IllegalArgumentException("listener cannot be null");
+            }
+            playerListeners.add(new NamedPlayerListener(name, listener));
+        }
+
+        @Override
+        public void addCommand(PluginCommand command) {
+            if (command == null) {
+                throw new IllegalArgumentException("command cannot be null");
+            }
+            boolean builtIn = org.endstone.proxy.command.ProxyCommands.defaults().stream()
+                    .anyMatch(existing -> existing.name().equalsIgnoreCase(command.name()));
+            boolean taken = commands.stream().anyMatch(existing -> existing.command().name().equals(command.name()));
+            boolean consoleWord = List.of("help", "?", "stop", "end", "list", "say", "permission")
+                    .contains(command.name());
+            if (builtIn || taken || consoleWord) {
+                throw new IllegalArgumentException("the command /" + command.name() + " already exists");
+            }
+            commands.add(new NamedCommand(name, command));
+        }
+
+        @Override
+        public String name() {
+            return name;
+        }
     }
 
     /** Gives one addon ownership only of the frontend acceptors it registered. */
     private static final class ScopedPluginRuntime implements PluginRuntime, AutoCloseable {
+        private final PluginRuntime delegate;
         private final ScopedFrontendService frontends;
+        private final String pluginName;
+        private java.util.concurrent.ScheduledExecutorService scheduler;
+        private boolean closed;
 
-        private ScopedPluginRuntime(PluginRuntime delegate) {
+        private ScopedPluginRuntime(PluginRuntime delegate, String pluginName) {
+            this.delegate = delegate;
+            this.pluginName = pluginName;
             this.frontends = new ScopedFrontendService(delegate.frontends());
         }
 
@@ -316,7 +390,49 @@ public final class PluginManager {
         }
 
         @Override
+        public java.util.Collection<ProxyPlayer> players() {
+            return delegate.players();
+        }
+
+        @Override
+        public java.util.Optional<ProxyPlayer> player(String name) {
+            return delegate.player(name);
+        }
+
+        @Override
+        public List<String> backends() {
+            return delegate.backends();
+        }
+
+        @Override
+        public void broadcast(String message) {
+            delegate.broadcast(message);
+        }
+
+        @Override
+        public synchronized java.util.concurrent.ScheduledExecutorService scheduler() {
+            if (closed) {
+                throw new IllegalStateException("the addon runtime is closed");
+            }
+            if (scheduler == null) {
+                scheduler = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+                    Thread thread = new Thread(runnable, "endlink-addon-" + pluginName);
+                    thread.setDaemon(true);
+                    return thread;
+                });
+            }
+            return scheduler;
+        }
+
+        @Override
         public void close() {
+            synchronized (this) {
+                closed = true;
+                if (scheduler != null) {
+                    scheduler.shutdownNow();
+                    scheduler = null;
+                }
+            }
             frontends.close();
         }
     }

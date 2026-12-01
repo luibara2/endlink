@@ -218,7 +218,14 @@ public final class AvailableCommandsInjector {
                                     freeTextParameter("message", freeTextType)
                             })
                     };
-            default -> new CommandOverloadData[]{new CommandOverloadData(false, new CommandParamData[0])};
+            default -> org.endstone.proxy.plugin.PluginHooks.isPluginCommand(command.name()) && freeTextType != null
+                    ? new CommandOverloadData[]{
+                            new CommandOverloadData(false, new CommandParamData[0]),
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    freeTextParameter("arguments", freeTextType)
+                            })
+                    }
+                    : new CommandOverloadData[]{new CommandOverloadData(false, new CommandParamData[0])};
         };
     }
 

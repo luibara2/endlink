@@ -51,4 +51,27 @@ public interface PluginContext {
     default void addJoinListener(PlayerJoinListener listener) {
         throw new UnsupportedOperationException("this proxy does not support join listeners");
     }
+
+    /**
+     * Sees, changes or cancels every packet between players and backends. See {@link PacketListener}
+     * for the threading rules.
+     */
+    default void addPacketListener(PacketListener listener) {
+        throw new UnsupportedOperationException("this proxy does not support packet listeners");
+    }
+
+    /** Player join, backend switch and leave events. */
+    default void addPlayerListener(PlayerListener listener) {
+        throw new UnsupportedOperationException("this proxy does not support player listeners");
+    }
+
+    /** Adds a proxy command. Fails if a built-in command or another addon already has the name. */
+    default void addCommand(PluginCommand command) {
+        throw new UnsupportedOperationException("this proxy does not support addon commands");
+    }
+
+    /** The name from the addon's descriptor. */
+    default String name() {
+        return dataFolder().getFileName().toString();
+    }
 }

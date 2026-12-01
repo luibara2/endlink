@@ -632,6 +632,11 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 && captureSwitchInputLocks(inputLocks)) {
             return PacketSignal.HANDLED;
         }
+        if (backend == connection.backend()
+                && org.endstone.proxy.plugin.PluginHooks.hasPacketListeners()
+                && org.endstone.proxy.plugin.PluginHooks.clientbound(connection, backendName, packet)) {
+            return PacketSignal.HANDLED;
+        }
         if (packet instanceof TransferPacket transfer && interceptInternalTransfer(transfer)) {
             return PacketSignal.HANDLED;
         }

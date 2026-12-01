@@ -38,6 +38,7 @@ public final class Endlink {
                 config
         );
         pluginManager.enableAll();
+        org.endstone.proxy.plugin.PluginHooks.install(pluginManager);
 
         ProxyPermissions permissions = ProxyPermissions.load(config.permissions(), permissionsPath);
         BedrockProxyListener listener = new BedrockProxyListener(config, permissions, pluginManager);

@@ -128,6 +128,16 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             return PacketSignal.HANDLED;
         }
 
+        if (packet instanceof PlayerAuthInputPacket authInput) {
+            connection.rememberClientMovement(authInput.getPosition(), authInput.getRotation());
+        } else if (packet instanceof MovePlayerPacket move) {
+            connection.rememberClientMovement(move.getPosition(), move.getRotation());
+        }
+        if (org.endstone.proxy.plugin.PluginHooks.hasPacketListeners()
+                && org.endstone.proxy.plugin.PluginHooks.serverbound(connection, connection.backendName(), packet)) {
+            return PacketSignal.HANDLED;
+        }
+
         if (isCrossProtocol() && packet instanceof CameraAimAssistInstructionPacket aimAssist) {
             handleCrossProtocolCameraAimAssistInstruction(aimAssist);
             return PacketSignal.HANDLED;

@@ -89,6 +89,43 @@ public final class BedrockProxyListener {
     private volatile org.endstone.proxy.login.LoginGate loginGate = org.endstone.proxy.login.LoginGate.open();
     private NetworkCommands networkCommandsRef;
     private DirectFrontendService frontendService;
+    private volatile BackendDirectory runtimeBackendDirectory;
+
+    private final class ListenerRuntime implements org.endstone.proxy.plugin.PluginRuntime {
+        @Override
+        public org.endstone.proxy.frontend.FrontendService frontends() {
+            return frontendService;
+        }
+
+        @Override
+        public java.util.Collection<org.endstone.proxy.plugin.ProxyPlayer> players() {
+            java.util.List<org.endstone.proxy.plugin.ProxyPlayer> players = new java.util.ArrayList<>();
+            for (org.endstone.proxy.backend.ProxyConnection connection : connectedPlayers.connections()) {
+                players.add(connection.pluginPlayer());
+            }
+            return java.util.Collections.unmodifiableList(players);
+        }
+
+        @Override
+        public java.util.Optional<org.endstone.proxy.plugin.ProxyPlayer> player(String name) {
+            return connectedPlayers.findByName(name).map(org.endstone.proxy.backend.ProxyConnection::pluginPlayer);
+        }
+
+        @Override
+        public java.util.List<String> backends() {
+            BackendDirectory directory = runtimeBackendDirectory;
+            return directory == null ? java.util.List.of() : java.util.List.copyOf(directory.backendNames());
+        }
+
+        @Override
+        public void broadcast(String message) {
+            for (org.endstone.proxy.backend.ProxyConnection connection : connectedPlayers.connections()) {
+                if (connection.clientSession().isConnected() && connection.hasClientJoinedWorld()) {
+                    org.endstone.proxy.backend.BackendSwitcher.sendMessage(connection, message);
+                }
+            }
+        }
+    }
 
     public BedrockProxyListener(ProxyConfig config) {
         this(config, ProtocolRegistry.createDefault());
@@ -235,6 +272,8 @@ public final class BedrockProxyListener {
         );
         networkCommands.setLoginGate(loginGate);
         networkCommandsRef = networkCommands;
+        org.endstone.proxy.plugin.PluginHooks.bind(backendDirectory, backendConnector.switcher(), permissions);
+        runtimeBackendDirectory = backendDirectory;
         console = new ProxyConsole(networkCommands, this::stop);
         backendConnector.setNetworkCommands(networkCommands);
         frontendService = new DirectFrontendService(
@@ -369,7 +408,7 @@ public final class BedrockProxyListener {
         // Everything is bound, so an addon that needs to connect into the proxy can now do so. This is
         // deliberately the last thing start() does.
         if (pluginManager != null) {
-            pluginManager.proxyReady(() -> frontendService);
+            pluginManager.proxyReady(new ListenerRuntime());
         }
     }
 

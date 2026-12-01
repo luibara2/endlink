@@ -519,6 +519,51 @@ context.addLoginCheck(attempt -> attempt.name().equalsIgnoreCase("griefer")
   through a bridge. Checks run in addon order after maintenance mode; the first refusal wins. A
   check that throws is logged and skipped, so a broken addon never locks the network.
 
+### Players, packets, events and commands (since 0.7.0)
+
+Everything a network plugin needs, Velocity-style:
+
+| In `onEnable(PluginContext)` | What it does |
+|---|---|
+| `addPacketListener(PacketListener)` | `serverbound(PacketEvent)` and `clientbound(PacketEvent)` see every packet of every player. Read it, change its fields or `event.cancel()` it. Serverbound packets are in the client's version, clientbound in the backend's, both before translation. Runs on the network thread: keep it fast, never block. |
+| `addPlayerListener(PlayerListener)` | `joined(player)`, `switched(player, from, to)` (switches, failover, internal transfers) and `left(player)`, in order, on one event thread. |
+| `addCommand(PluginCommand)` | A proxy command with autocomplete, console support and the `/proxy:` prefix. `adminOnly` limits it to proxy administrators. A backend that has its own command of that name keeps it with `backend.<name>.passthroughCommands`. |
+| `addJoinListener`, `addLoginCheck` | Login-time hooks, see above. |
+
+| On `PluginRuntime` (from `onProxyReady`) | |
+|---|---|
+| `players()`, `player(name)` | Everyone online as `ProxyPlayer` handles. |
+| `backends()` | Configured backend names. |
+| `broadcast(message)` | Chat message to everyone in game. |
+| `scheduler()` | The addon's own `ScheduledExecutorService`, shut down with the addon. |
+
+A `ProxyPlayer` has `name()`, `xuid()`, `identity()`, `address()`, `backend()`, `isInGame()`,
+`isSwitching()`, `isAdmin()`, `position()`, `rotation()`, and can be sent `sendMessage`,
+`sendActionBar`, `sendTitle`, `clearTitle`, `playSound`, raw `sendPacket` (to the client) and
+`sendPacketToBackend`, moved with `connect(backend)` or kicked with `disconnect(reason)`. Handles are
+stable for the whole connection, so they work as map keys, and are safe to use from any thread.
+
+```java
+public final class Greeter implements EndlinkPlugin, PlayerListener {
+    @Override
+    public void onEnable(PluginContext context) {
+        context.addPlayerListener(this);
+        context.addCommand(new PluginCommand("lobbyall", "Send everyone to the hub", true,
+                (source, args) -> source.sendMessage("Moving everyone...")));
+    }
+
+    @Override
+    public void switched(ProxyPlayer player, String from, String to) {
+        player.sendTitle("§a" + to, "§7from " + from, 5, 40, 10);
+        player.playSound("random.orb", 1f, 1f);
+    }
+}
+```
+
+A real example is an AFK mover addon: it watches input packets,
+warns idle players with titles and sounds, moves them to an AFK backend and sends them back where
+they came from.
+
 Compile against the released `Endlink.jar` as a compile-only dependency and do not bundle it. The
 Cloudburst packet and codec types the API exposes are supplied by the proxy at runtime. A broken
 addon is logged and skipped; it never takes the proxy down.

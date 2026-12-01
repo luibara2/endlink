@@ -57,7 +57,9 @@ public final class ConnectedPlayerRegistry {
             return;
         }
         connectionsByPrincipal.remove(key(connection.clientLogin().authData().principalId()), connection);
-        connectionsByName.remove(key(connection.clientLogin().authData().displayName()), connection);
+        if (connectionsByName.remove(key(connection.clientLogin().authData().displayName()), connection)) {
+            org.endstone.proxy.plugin.PluginHooks.left(connection);
+        }
     }
 
     public synchronized int size() {

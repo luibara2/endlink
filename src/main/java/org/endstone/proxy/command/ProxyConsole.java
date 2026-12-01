@@ -93,7 +93,11 @@ public final class ProxyConsole {
                 sender.sendMessage("Stopping the proxy.");
                 shutdown.run();
             }
-            default -> sender.sendMessage("Unknown command: " + command + ". Type 'help' for commands.");
+            default -> {
+                if (!org.endstone.proxy.plugin.PluginHooks.runCommand(sender, command, trimmed)) {
+                    sender.sendMessage("Unknown command: " + command + ". Type 'help' for commands.");
+                }
+            }
         }
     }
 
@@ -107,6 +111,9 @@ public final class ProxyConsole {
         sender.sendMessage("perm list                  - every runtime grant");
         sender.sendMessage("maintenance <on|off|status> - only allowed players may join");
         sender.sendMessage("stop                       - shut the proxy down");
+        for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
+            sender.sendMessage(String.format("%-26s - %s (addon)", command.name(), command.description()));
+        }
         sender.sendMessage("Nodes: " + String.join(", ", networkCommands.knownNodes()));
     }
 }

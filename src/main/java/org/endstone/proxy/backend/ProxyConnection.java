@@ -106,6 +106,9 @@ public final class ProxyConnection {
     private boolean initialLocalPlayerInitialized;
     private boolean initialClientChunkCacheStatusSeen;
     private int forwardedLevelChunks;
+    private volatile org.endstone.proxy.plugin.ConnectionPlayer pluginPlayer;
+    private volatile Vector3f lastClientPosition = Vector3f.ZERO;
+    private volatile Vector3f lastClientRotation = Vector3f.ZERO;
 
     public ProxyConnection(
             ListenerSession client,
@@ -409,8 +412,43 @@ public final class ProxyConnection {
         return false;
     }
 
+    public org.endstone.proxy.plugin.ConnectionPlayer pluginPlayer() {
+        org.endstone.proxy.plugin.ConnectionPlayer player = pluginPlayer;
+        if (player == null) {
+            synchronized (this) {
+                player = pluginPlayer;
+                if (player == null) {
+                    player = new org.endstone.proxy.plugin.ConnectionPlayer(this);
+                    pluginPlayer = player;
+                }
+            }
+        }
+        return player;
+    }
+
+    public Vector3f lastClientPosition() {
+        return lastClientPosition;
+    }
+
+    public Vector3f lastClientRotation() {
+        return lastClientRotation;
+    }
+
+    public void rememberClientMovement(Vector3f position, Vector3f rotation) {
+        if (position != null) {
+            lastClientPosition = position;
+        }
+        if (rotation != null) {
+            lastClientRotation = rotation;
+        }
+    }
+
     /** Caller must hold this connection's monitor. */
     private void installBackend(String backendName, BackendSession backend) {
+        String previousBackendName = this.backendName;
+        if (previousBackendName != null && !previousBackendName.equalsIgnoreCase(backendName)) {
+            org.endstone.proxy.plugin.PluginHooks.switched(this, previousBackendName, backendName);
+        }
         this.backendName = backendName;
         this.backend = backend;
         if (connectingBackend == backend) {
@@ -696,6 +734,9 @@ public final class ProxyConnection {
      * across every subsequent switch.</p>
      */
     public synchronized void markClientJoinedWorld() {
+        if (!clientJoinedWorld) {
+            org.endstone.proxy.plugin.PluginHooks.joined(this);
+        }
         clientJoinedWorld = true;
         // A world means the join succeeded, so the remaining candidates are no longer wanted: from
         // here on a backend loss belongs to mid-session failover.
