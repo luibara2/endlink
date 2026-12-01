@@ -18,7 +18,14 @@ public class AnimateSerializer_v898 extends AnimateSerializer_v859 {
         buffer.writeByte(types.get(action));
         VarInts.writeUnsignedLong(buffer, packet.getRuntimeEntityId());
         buffer.writeFloatLE(packet.getData());
-        helper.writeOptional(buffer, (source) -> source != AnimatePacket.SwingSource.NONE, packet.getSwingSource(), (buf, source) -> helper.writeString(buf, source.getName()));
+        String unknown = packet.getUnknownSwingSource();
+        if (unknown != null) {
+            buffer.writeBoolean(true);
+            helper.writeString(buffer, unknown);
+            return;
+        }
+        AnimatePacket.SwingSource swingSource = packet.getSwingSource() == null ? AnimatePacket.SwingSource.NONE : packet.getSwingSource();
+        helper.writeOptional(buffer, (source) -> source != AnimatePacket.SwingSource.NONE, swingSource, (buf, source) -> helper.writeString(buf, source.getName()));
     }
 
     @Override
@@ -27,6 +34,14 @@ public class AnimateSerializer_v898 extends AnimateSerializer_v859 {
         packet.setAction(action);
         packet.setRuntimeEntityId(VarInts.readUnsignedLong(buffer));
         packet.setData(buffer.readFloatLE());
-        packet.setSwingSource(helper.readOptional(buffer, AnimatePacket.SwingSource.NONE, (buf, h) -> AnimatePacket.SwingSource.from(h.readString(buf))));
+        String name = helper.readOptional(buffer, null, (buf, h) -> h.readString(buf));
+        AnimatePacket.SwingSource source = name == null ? AnimatePacket.SwingSource.NONE : AnimatePacket.SwingSource.from(name);
+        if (source == null) {
+            packet.setSwingSource(AnimatePacket.SwingSource.NONE);
+            packet.setUnknownSwingSource(name);
+        } else {
+            packet.setSwingSource(source);
+            packet.setUnknownSwingSource(null);
+        }
     }
 }

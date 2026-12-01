@@ -28,6 +28,11 @@ public class AnimatePacket implements BedrockPacket {
      */
     private SwingSource swingSource = SwingSource.NONE;
     /**
+     * A swing source name this build does not know, kept so the packet is relayed unchanged.
+     * {@link #swingSource} is {@link SwingSource#NONE} while this is set.
+     */
+    private String unknownSwingSource;
+    /**
      * @since v2225
      */
     private HandSlot hand = HandSlot.MAINHAND;
