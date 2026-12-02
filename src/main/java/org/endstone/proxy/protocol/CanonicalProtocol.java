@@ -52,9 +52,13 @@ public enum CanonicalProtocol {
     V1_26_50(Bedrock_v2193.CODEC, "1.26.51"),
     // 1.26.60 shipped as 1.26.60.6 with protocol 2225, the same number its last preview (26.60.30)
     // asked for, so unlike 1.26.50 nothing renumbered on the way to stable: EndstoneMC/protocol-docs
-    // r26_u6 reads 2225 from the stable server's own RequestNetworkSettingsPacket constraint. It
-    // claims that one release and no more, for the reason the line above gives.
-    V1_26_60(Bedrock_v2225.CODEC);
+    // r26_u6 reads 2225 from the stable server's own RequestNetworkSettingsPacket constraint.
+    // The 26.6x line after it (26.61 through 26.66) are hotfixes that did not renumber either:
+    // Mojang's own protocol-docs release for 1.26.66 still says "Network protocol version: 2225",
+    // and the wiki's protocol table lists 26.66 at 2225. So the codec covers the whole line, and
+    // a pinned backend.protocol=1.26.65 selects it instead of failing startup. Widen it the same
+    // way as above when the line moves: read the dump, do not extrapolate the run of hotfixes.
+    V1_26_60(Bedrock_v2225.CODEC, "1.26.66");
 
     private final BedrockCodec codec;
 

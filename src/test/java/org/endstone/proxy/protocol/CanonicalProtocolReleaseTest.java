@@ -173,7 +173,11 @@ class CanonicalProtocolReleaseTest {
         assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("1.26.60"));
         assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("2225"));
         assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("26.60"));
-        assertThrows(IllegalArgumentException.class, () -> CanonicalProtocol.fromConfig("1.26.61"));
+        // The 26.6x hotfix line did not renumber: protocol-docs v1.26.66 still says protocol 2225.
+        assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("1.26.61"));
+        assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("1.26.65"));
+        assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.fromConfig("1.26.66"));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalProtocol.fromConfig("1.26.67"));
     }
 
     @Test
