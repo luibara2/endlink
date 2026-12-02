@@ -128,15 +128,25 @@ class PluginApiTest {
     }
 
     @Test
-    void anAddonWithAProtocolContributionIsNeverHotReloaded() throws Exception {
+    void anAddonWithAProtocolContributionReloadsAndSwapsItsEdgeLive() throws Exception {
         Path plugins = Files.createTempDirectory("endlink-plugins");
         writeAddonJar(plugins.resolve("Edge.jar"), "Edge", PluginManagerTest.ContributingPlugin.class);
         PluginManager manager = new PluginManager(plugins, ProxyConfig.from(new Properties()));
         manager.enableAll();
+        org.endstone.proxy.protocol.ProtocolRegistry registry = org.endstone.proxy.protocol.ProtocolRegistry.createDefault();
+        manager.attachLiveRegistry(registry);
 
-        assertTrue(manager.unload("Edge").startsWith("Refused"));
-        assertTrue(manager.reload("Edge").startsWith("Refused"));
-        assertTrue(manager.describe().get(0).contains("restart only"));
+        // The startup-registered edge is in the live graph now.
+        assertTrue(registry.findPath(1001, 2168).isPresent(), "addon edge must be live after attach");
+
+        String reloadResult = manager.reload("Edge");
+        assertTrue(reloadResult.startsWith("Loaded Edge"), "reload returned: " + reloadResult);
+        assertTrue(registry.findPath(1001, 2168).isPresent(), "reloading must re-register the addon's edge");
+        assertTrue(manager.describe().get(0).contains("reloadable"));
+
+        String unloadResult = manager.unload("Edge");
+        assertTrue(unloadResult.startsWith("Unloaded"), "unload returned: " + unloadResult);
+        assertTrue(registry.findPath(1001, 2168).isEmpty(), "unloading must remove the addon's edge from the live graph");
         manager.disableAll();
     }
 

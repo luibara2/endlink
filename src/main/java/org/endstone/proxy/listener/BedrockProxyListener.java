@@ -156,6 +156,9 @@ public final class BedrockProxyListener {
             for (PluginManager.ProtocolUpgrade upgrade : pluginManager.protocolUpgrades()) {
                 builder.upgradeEdge(upgrade.older(), upgrade.newer(), upgrade.translator());
             }
+            ProtocolRegistry registry = builder.build();
+            pluginManager.attachLiveRegistry(registry);
+            return registry;
         }
         return builder.build();
     }

@@ -57,9 +57,11 @@ public final class PluginManager {
     private final List<NamedCommand> commands = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
     private PluginRuntime readyRuntime;
+    private volatile org.endstone.proxy.protocol.ProtocolRegistry liveRegistry;
     private java.util.concurrent.ScheduledExecutorService leakChecks;
 
-    public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
+    public record ProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator,
+                                  String pluginName) {
     }
 
     public record NamedLoginCheck(String pluginName, LoginCheck check) {
@@ -77,8 +79,7 @@ public final class PluginManager {
     public record NamedCommand(String pluginName, PluginCommand command) {
     }
 
-    private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader, Path jar,
-                                boolean reloadable) {
+    private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader, Path jar) {
     }
 
     public PluginManager(Path pluginsDirectory, ProxyConfig proxyConfig) {
@@ -88,6 +89,22 @@ public final class PluginManager {
 
     public List<ProtocolUpgrade> protocolUpgrades() {
         return List.copyOf(protocolUpgrades);
+    }
+
+    /**
+     * Hands the manager the live protocol registry, called once the listener has built it. From then
+     * on, an addon's {@code addProtocolUpgrade} registers its edge in the running graph at once, and
+     * unloading the addon removes it again - which is what makes protocol-contributing addons
+     * hot-reloadable instead of restart-only.
+     */
+    public void attachLiveRegistry(org.endstone.proxy.protocol.ProtocolRegistry registry) {
+        synchronized (this) {
+            for (ProtocolUpgrade upgrade : protocolUpgrades) {
+                registry.addEdge(upgrade.older().protocolVersion(), upgrade.newer().protocolVersion(),
+                        upgrade.translator());
+            }
+        }
+        this.liveRegistry = registry;
     }
 
     public synchronized List<NamedLoginCheck> loginChecks() {
@@ -221,9 +238,12 @@ public final class PluginManager {
             }
             throw new IllegalStateException(throwable);
         }
-        boolean reloadable = protocolUpgrades.size() == protocolUpgradeCount
-                && trustedListeners.size() == trustedListenerCount;
-        LoadedPlugin loaded = new LoadedPlugin(name, plugin, classLoader, jar, reloadable);
+        // Every addon is reloadable: protocol edges are swapped in the live registry (see
+        // attachLiveRegistry), listeners and commands are removed on unload, and a frontend is
+        // closed by runtime.close() and re-registered on the next enable. What a reload cannot do
+        // is keep the addon's connected players - they are dropped with the old classloader - which
+        // is inherent to reloading and is said in the reload result, not used to refuse it.
+        LoadedPlugin loaded = new LoadedPlugin(name, plugin, classLoader, jar);
         plugins.add(loaded);
         System.out.printf("Enabled addon %s.%n", name);
         return loaded;
@@ -241,31 +261,15 @@ public final class PluginManager {
     public synchronized List<String> describe() {
         List<String> lines = new ArrayList<>();
         for (LoadedPlugin loaded : plugins) {
-            lines.add(loaded.name() + " (" + loaded.jar().getFileName() + ", "
-                    + (reloadRefusal(loaded) == null ? "reloadable" : "restart only") + ")");
+            lines.add(loaded.name() + " (" + loaded.jar().getFileName() + ", reloadable)");
         }
         return lines;
-    }
-
-    private String reloadRefusal(LoadedPlugin loaded) {
-        if (!loaded.reloadable()) {
-            return loaded.name() + " adds protocol translation or a listener, which only a proxy restart can change";
-        }
-        ScopedPluginRuntime runtime = pluginRuntimes.get(loaded);
-        if (runtime != null && runtime.frontends.hasAcceptors()) {
-            return loaded.name() + " runs a player frontend, which only a proxy restart can change";
-        }
-        return null;
     }
 
     public synchronized String unload(String name) {
         LoadedPlugin loaded = find(name);
         if (loaded == null) {
             return "No addon named " + name + " is loaded.";
-        }
-        String refusal = reloadRefusal(loaded);
-        if (refusal != null) {
-            return "Refused: " + refusal + ".";
         }
         ScopedPluginRuntime runtime = pluginRuntimes.remove(loaded);
         if (runtime != null) {
@@ -282,6 +286,17 @@ public final class PluginManager {
         packetListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         playerListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         commands.removeIf(entry -> entry.pluginName().equals(pluginName));
+        // The addon's protocol edges leave the live graph with it; a reloaded jar registers its own
+        // again through addProtocolUpgrade.
+        org.endstone.proxy.protocol.ProtocolRegistry registry = liveRegistry;
+        for (ProtocolUpgrade upgrade : protocolUpgrades) {
+            if (upgrade.pluginName().equals(loaded.name()) && registry != null) {
+                registry.removeEdge(upgrade.older().protocolVersion(), upgrade.newer().protocolVersion(),
+                        upgrade.translator());
+            }
+        }
+        protocolUpgrades.removeIf(upgrade -> upgrade.pluginName().equals(loaded.name()));
+        trustedListeners.removeIf(spec -> spec.getClass().getClassLoader() == loaded.classLoader());
         plugins.remove(loaded);
         PluginHooks.install(this);
         try {
@@ -313,16 +328,15 @@ public final class PluginManager {
         if (loaded == null) {
             return "No addon named " + name + " is loaded.";
         }
-        String refusal = reloadRefusal(loaded);
-        if (refusal != null) {
-            return "Refused: " + refusal + ".";
-        }
         Path jar = loaded.jar();
         String unloaded = unload(loaded.name());
         if (!Files.isRegularFile(jar)) {
             return unloaded + " Its jar " + jar.getFileName() + " is gone, so nothing was loaded again.";
         }
-        return enableAtRuntime(jar);
+        // Reloading drops the addon's connected players with the old classloader; everything it
+        // registered - protocol edges, listeners, commands, its frontend - is swapped for the new
+        // jar's, and sessions already in flight keep the translator they were bound with.
+        return enableAtRuntime(jar) + " (players connected through " + name + " were disconnected)";
     }
 
     private String enableAtRuntime(Path jar) {
@@ -335,27 +349,6 @@ public final class PluginManager {
         }
         if (loaded == null) {
             return jar.getFileName() + " was not loaded (not an addon, or an addon with that name is already loaded).";
-        }
-        if (!loaded.reloadable()) {
-            protocolUpgrades.removeIf(upgrade -> upgrade.translator().getClass().getClassLoader() == loaded.classLoader());
-            trustedListeners.removeIf(spec -> spec.getClass().getClassLoader() == loaded.classLoader());
-            String name = loaded.name();
-            plugins.remove(loaded);
-            try {
-                loaded.plugin().onDisable();
-            } catch (Throwable ignored) {
-            }
-            loginChecks.removeIf(entry -> entry.pluginName().equals(name));
-            joinListeners.removeIf(entry -> entry.pluginName().equals(name));
-            packetListeners.removeIf(entry -> entry.pluginName().equals(name));
-            playerListeners.removeIf(entry -> entry.pluginName().equals(name));
-            commands.removeIf(entry -> entry.pluginName().equals(name));
-            try {
-                loaded.classLoader().close();
-            } catch (IOException ignored) {
-            }
-            PluginHooks.install(this);
-            return "Refused: " + name + " adds protocol translation or a listener; put it in plugins/ and restart the proxy.";
         }
         PluginHooks.install(this);
         if (readyRuntime != null) {
@@ -484,7 +477,13 @@ public final class PluginManager {
 
         @Override
         public void addProtocolUpgrade(CanonicalProtocol older, CanonicalProtocol newer, PacketTranslator translator) {
-            protocolUpgrades.add(new ProtocolUpgrade(older, newer, translator));
+            protocolUpgrades.add(new ProtocolUpgrade(older, newer, translator, name));
+            // Once the proxy is up, the edge goes into the live graph at once so a hot-loaded or
+            // reloaded addon's translation applies to the next join without a restart.
+            org.endstone.proxy.protocol.ProtocolRegistry registry = liveRegistry;
+            if (registry != null) {
+                registry.addEdge(older.protocolVersion(), newer.protocolVersion(), translator);
+            }
         }
 
         @Override

@@ -39,9 +39,11 @@ public final class ProtocolRegistry {
         this.codecs = Map.copyOf(codecs);
         Map<Integer, List<Edge>> copy = new LinkedHashMap<>();
         for (Map.Entry<Integer, List<Edge>> entry : outgoing.entrySet()) {
-            copy.put(entry.getKey(), List.copyOf(entry.getValue()));
+            copy.put(entry.getKey(), new ArrayList<>(entry.getValue()));
         }
-        this.outgoing = Map.copyOf(copy);
+        // Mutable on purpose: addons register upgrade edges at runtime (hot load/reload), and the
+        // graph has to accept them. Every mutation clears pathCache, so a new edge is seen at once.
+        this.outgoing = copy;
     }
 
     public static ProtocolRegistry createDefault() {
@@ -148,12 +150,42 @@ public final class ProtocolRegistry {
      * Shortest directed chain of translators from {@code clientProtocol} down to {@code backendProtocol},
      * ordered client &rarr; backend. Empty Optional when no path exists.
      */
-    public Optional<List<PacketTranslator>> findPath(int clientProtocol, int backendProtocol) {
+    public synchronized Optional<List<PacketTranslator>> findPath(int clientProtocol, int backendProtocol) {
         if (clientProtocol == backendProtocol) {
             return Optional.of(List.of());
         }
         long key = (((long) clientProtocol) << 32) | (backendProtocol & 0xffffffffL);
         return pathCache.computeIfAbsent(key, ignored -> bfs(clientProtocol, backendProtocol));
+    }
+
+    /**
+     * Adds one directed edge at runtime, for an addon hot-loaded or reloaded after startup. The
+     * path cache is cleared, so the next lookup sees the edge; sessions already bound keep the
+     * translator they were bound with, because their classes stay loaded after their classloader
+     * closes.
+     */
+    public synchronized void addEdge(int from, int to, PacketTranslator translator) {
+        outgoing.computeIfAbsent(from, ignored -> new ArrayList<>()).add(new Edge(to, translator));
+        pathCache.clear();
+    }
+
+    /**
+     * Removes one specific edge at runtime, when the addon that registered it is unloaded. Matched
+     * by translator identity, not classloader: an addon may register a shared translator, and only
+     * the exact registration it made is its to remove.
+     */
+    public synchronized void removeEdge(int from, int to, PacketTranslator translator) {
+        List<Edge> edges = outgoing.get(from);
+        if (edges == null) {
+            return;
+        }
+        boolean removed = edges.removeIf(edge -> edge.target() == to && edge.translator() == translator);
+        if (edges.isEmpty()) {
+            outgoing.remove(from);
+        }
+        if (removed) {
+            pathCache.clear();
+        }
     }
 
     private Optional<List<PacketTranslator>> bfs(int clientProtocol, int backendProtocol) {
