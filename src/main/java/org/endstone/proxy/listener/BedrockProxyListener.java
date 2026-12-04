@@ -505,6 +505,9 @@ public final class BedrockProxyListener {
                         PreAuthBatchLimiter.NAME,
                         new PreAuthBatchLimiter(() -> listenerSession.proxyConnection() != null)
                 );
+                // Every packet from here on, login included, reaches traffic listeners — a client
+                // that never gets a backend is exactly the one a packet log most needs to cover.
+                org.endstone.proxy.plugin.TrafficTap.installClient(listenerSession);
                 listenerSession.getPeer().getChannel().pipeline().addLast(
                         "endstone-client-exception-logger",
                         new LoggingExceptionHandler("client")

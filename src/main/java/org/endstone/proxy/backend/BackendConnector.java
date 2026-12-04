@@ -563,6 +563,8 @@ public final class BackendConnector {
                         createdSession.set(backend);
                         backend.setConnection(connection);
                         backend.setDisconnectClientOnClose(disconnectClientOnClose);
+                        org.endstone.proxy.plugin.TrafficTap.installBackend(
+                                backend.getPeer().getChannel(), connection, backendConfig.name());
                         if (!connection.tryTrackConnectingBackend(backend)) {
                             connection.abandonBackend(
                                     backend,

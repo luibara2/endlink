@@ -14,6 +14,7 @@ import java.util.function.Consumer;
 
 public final class ListenerSession extends BedrockServerSession implements ProxyClientSession {
     private final Consumer<ListenerSession> closeListener;
+    private final long connectionId = org.endstone.proxy.plugin.PluginHooks.nextConnectionId();
     private BedrockCodec clientCodec;
     private ProxySessionProfile sessionProfile;
     private ProxyConnection proxyConnection;
@@ -43,6 +44,11 @@ public final class ListenerSession extends BedrockServerSession implements Proxy
     @Override
     public void setProxyConnection(ProxyConnection proxyConnection) {
         this.proxyConnection = proxyConnection;
+    }
+
+    @Override
+    public long connectionId() {
+        return connectionId;
     }
 
     @Override

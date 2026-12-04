@@ -44,6 +44,14 @@ public interface ProxyClientSession {
         return null;
     }
 
+    /**
+     * Identifies this client connection for {@link org.endstone.proxy.plugin.TrafficListener}s, or -1
+     * when the session is not given one.
+     */
+    default long connectionId() {
+        return -1;
+    }
+
     ProxySessionProfile sessionProfile();
 
     void setSessionProfile(ProxySessionProfile sessionProfile);

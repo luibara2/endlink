@@ -43,6 +43,7 @@ final class DirectFrontendSession implements ProxyClientSession, FrontendConnect
     private final BedrockCodec codec;
     private final BedrockCodecHelper codecHelper;
     private final Consumer<DirectFrontendSession> closeListener;
+    private final long connectionId = org.endstone.proxy.plugin.PluginHooks.nextConnectionId();
     private final int maxPendingInbound;
     private final int maxPendingOutbound;
     private final AtomicBoolean open = new AtomicBoolean(true);
@@ -392,6 +393,11 @@ final class DirectFrontendSession implements ProxyClientSession, FrontendConnect
             throw new IllegalArgumentException("sessionProfile cannot be null");
         }
         this.sessionProfile = sessionProfile;
+    }
+
+    @Override
+    public long connectionId() {
+        return connectionId;
     }
 
     @Override

@@ -54,6 +54,7 @@ public final class PluginManager {
     private final List<NamedJoinListener> joinListeners = new ArrayList<>();
     private final List<NamedPacketListener> packetListeners = new ArrayList<>();
     private final List<NamedPlayerListener> playerListeners = new ArrayList<>();
+    private final List<NamedTrafficListener> trafficListeners = new ArrayList<>();
     private final List<NamedCommand> commands = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
     private PluginRuntime readyRuntime;
@@ -74,6 +75,9 @@ public final class PluginManager {
     }
 
     public record NamedPlayerListener(String pluginName, PlayerListener listener) {
+    }
+
+    public record NamedTrafficListener(String pluginName, TrafficListener listener) {
     }
 
     public record NamedCommand(String pluginName, PluginCommand command) {
@@ -121,6 +125,10 @@ public final class PluginManager {
 
     public synchronized List<NamedPlayerListener> playerListeners() {
         return List.copyOf(playerListeners);
+    }
+
+    public synchronized List<NamedTrafficListener> trafficListeners() {
+        return List.copyOf(trafficListeners);
     }
 
     public synchronized List<NamedCommand> commands() {
@@ -214,6 +222,7 @@ public final class PluginManager {
         int joinListenerCount = joinListeners.size();
         int packetListenerCount = packetListeners.size();
         int playerListenerCount = playerListeners.size();
+        int trafficListenerCount = trafficListeners.size();
         int commandCount = commands.size();
         try {
             plugin.onEnable(new Context(name, dataFolder));
@@ -224,6 +233,7 @@ public final class PluginManager {
             joinListeners.subList(joinListenerCount, joinListeners.size()).clear();
             packetListeners.subList(packetListenerCount, packetListeners.size()).clear();
             playerListeners.subList(playerListenerCount, playerListeners.size()).clear();
+            trafficListeners.subList(trafficListenerCount, trafficListeners.size()).clear();
             commands.subList(commandCount, commands.size()).clear();
             try {
                 classLoader.close();
@@ -285,6 +295,7 @@ public final class PluginManager {
         joinListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         packetListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         playerListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
+        trafficListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         commands.removeIf(entry -> entry.pluginName().equals(pluginName));
         // The addon's protocol edges leave the live graph with it; a reloaded jar registers its own
         // again through addProtocolUpgrade.
@@ -521,6 +532,14 @@ public final class PluginManager {
                 throw new IllegalArgumentException("listener cannot be null");
             }
             playerListeners.add(new NamedPlayerListener(name, listener));
+        }
+
+        @Override
+        public void addTrafficListener(TrafficListener listener) {
+            if (listener == null) {
+                throw new IllegalArgumentException("listener cannot be null");
+            }
+            trafficListeners.add(new NamedTrafficListener(name, listener));
         }
 
         @Override

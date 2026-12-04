@@ -29,6 +29,8 @@ public final class PluginHooks {
 
     private static volatile List<PluginManager.NamedPacketListener> packetListeners = List.of();
     private static volatile List<PluginManager.NamedPlayerListener> playerListeners = List.of();
+    private static volatile List<PluginManager.NamedTrafficListener> trafficListeners = List.of();
+    private static final java.util.concurrent.atomic.AtomicLong connectionIds = new java.util.concurrent.atomic.AtomicLong();
     private static volatile Map<String, PluginManager.NamedCommand> commands = Map.of();
     private static volatile Services services;
     private static volatile ExecutorService events;
@@ -36,6 +38,7 @@ public final class PluginHooks {
     public static synchronized void install(PluginManager manager) {
         packetListeners = List.copyOf(manager.packetListeners());
         playerListeners = List.copyOf(manager.playerListeners());
+        trafficListeners = List.copyOf(manager.trafficListeners());
         Map<String, PluginManager.NamedCommand> byName = new LinkedHashMap<>();
         for (PluginManager.NamedCommand command : manager.commands()) {
             byName.put(command.command().name(), command);
@@ -53,6 +56,7 @@ public final class PluginHooks {
     public static synchronized void clear() {
         packetListeners = List.of();
         playerListeners = List.of();
+        trafficListeners = List.of();
         commands = Map.of();
         if (events != null) {
             events.shutdown();
@@ -119,6 +123,36 @@ public final class PluginHooks {
         }
         ProxySessionProfile profile = connection.sessionProfile();
         return profile != null ? profile.backendCodec().getProtocolVersion() : -1;
+    }
+
+    /** A new id for a client connection, unique for the life of the process. See {@link TrafficEvent#connectionId()}. */
+    public static long nextConnectionId() {
+        return connectionIds.incrementAndGet();
+    }
+
+    public static boolean hasTrafficListeners() {
+        return !trafficListeners.isEmpty();
+    }
+
+    static void traffic(TrafficEvent event) {
+        for (PluginManager.NamedTrafficListener named : trafficListeners) {
+            try {
+                named.listener().packet(event);
+            } catch (Throwable throwable) {
+                System.out.printf("[%s] traffic listener failed on %s: %s%n",
+                        named.pluginName(), event.packetName(), throwable);
+            }
+        }
+    }
+
+    static void trafficClosed(long connectionId, String clientAddress, ProxyPlayer player, String reason) {
+        for (PluginManager.NamedTrafficListener named : trafficListeners) {
+            try {
+                named.listener().closed(connectionId, clientAddress, player, reason);
+            } catch (Throwable throwable) {
+                System.out.printf("[%s] traffic close listener failed: %s%n", named.pluginName(), throwable);
+            }
+        }
     }
 
 

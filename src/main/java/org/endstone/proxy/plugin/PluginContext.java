@@ -60,6 +60,15 @@ public interface PluginContext {
         throw new UnsupportedOperationException("this proxy does not support packet listeners");
     }
 
+    /**
+     * Sees every packet on every client and backend connection, in all four directions, from the
+     * first packet a client sends — before login, before any backend, and including packets the
+     * proxy itself sends or drops. Read-only. See {@link TrafficListener}.
+     */
+    default void addTrafficListener(TrafficListener listener) {
+        throw new UnsupportedOperationException("this proxy does not support traffic listeners");
+    }
+
     /** Player join, backend switch and leave events. */
     default void addPlayerListener(PlayerListener listener) {
         throw new UnsupportedOperationException("this proxy does not support player listeners");
