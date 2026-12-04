@@ -45,6 +45,7 @@ public final class ListenerSession extends BedrockServerSession implements Proxy
         this.proxyConnection = proxyConnection;
     }
 
+    @Override
     public BedrockPacketWrapper currentInboundPacket() {
         return currentInboundPacket;
     }

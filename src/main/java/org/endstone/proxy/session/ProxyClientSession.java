@@ -3,6 +3,7 @@ package org.endstone.proxy.session;
 import io.netty.util.concurrent.EventExecutor;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
+import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
 import org.endstone.proxy.backend.ProxyConnection;
@@ -33,6 +34,15 @@ public interface ProxyClientSession {
     void disconnect(CharSequence reason);
 
     void setPacketHandler(BedrockPacketHandler packetHandler);
+
+    /**
+     * The wrapper of the packet currently being handled on this session, or null outside packet
+     * handling. The wrapper's buffer is recycled once the packet finishes through the proxy, so a
+     * caller that needs the bytes beyond that must copy them while the packet is still in flight.
+     */
+    default BedrockPacketWrapper currentInboundPacket() {
+        return null;
+    }
 
     ProxySessionProfile sessionProfile();
 

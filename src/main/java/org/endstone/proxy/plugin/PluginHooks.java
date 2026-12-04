@@ -1,9 +1,12 @@
 package org.endstone.proxy.plugin;
 
+import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
+import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.endstone.proxy.backend.BackendDirectory;
 import org.endstone.proxy.backend.BackendSwitcher;
 import org.endstone.proxy.backend.ProxyConnection;
+import org.endstone.proxy.session.ProxySessionProfile;
 import org.endstone.proxy.command.CommandArguments;
 import org.endstone.proxy.command.CommandSender;
 import org.endstone.proxy.command.ProxyCommandRegistry;
@@ -84,7 +87,8 @@ public final class PluginHooks {
         if (listeners.isEmpty()) {
             return false;
         }
-        PacketEvent event = new PacketEvent(connection.pluginPlayer(), packet, backend);
+        PacketEvent event = new PacketEvent(connection.pluginPlayer(), packet, backend,
+                currentWrapper(connection, serverbound), currentProtocol(connection, serverbound));
         for (PluginManager.NamedPacketListener named : listeners) {
             try {
                 if (serverbound) {
@@ -98,6 +102,23 @@ public final class PluginHooks {
             }
         }
         return event.isCancelled();
+    }
+
+    private static BedrockPacketWrapper currentWrapper(ProxyConnection connection, boolean serverbound) {
+        if (serverbound) {
+            return connection.clientSession().currentInboundPacket();
+        }
+        org.endstone.proxy.backend.BackendSession backend = connection.backend();
+        return backend != null ? backend.currentInboundPacket() : null;
+    }
+
+    private static int currentProtocol(ProxyConnection connection, boolean serverbound) {
+        if (serverbound) {
+            BedrockCodec codec = connection.clientSession().clientCodec();
+            return codec != null ? codec.getProtocolVersion() : -1;
+        }
+        ProxySessionProfile profile = connection.sessionProfile();
+        return profile != null ? profile.backendCodec().getProtocolVersion() : -1;
     }
 
 

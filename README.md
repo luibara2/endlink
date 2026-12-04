@@ -525,7 +525,7 @@ Everything a network plugin needs, Velocity-style:
 
 | In `onEnable(PluginContext)` | What it does |
 |---|---|
-| `addPacketListener(PacketListener)` | `serverbound(PacketEvent)` and `clientbound(PacketEvent)` see every packet of every player. Read it, change its fields or `event.cancel()` it. Serverbound packets are in the client's version, clientbound in the backend's, both before translation. Runs on the network thread: keep it fast, never block. |
+| `addPacketListener(PacketListener)` | `serverbound(PacketEvent)` and `clientbound(PacketEvent)` see every packet of every player. Read it, change its fields or `event.cancel()` it. Serverbound packets are in the client's version, clientbound in the backend's, both before translation. Runs on the network thread: keep it fast, never block. Besides the decoded packet, `PacketEvent` carries `packetId()`, `protocolVersion()` and `rawPayload()` — the exact wire bytes including the header, copied on first access and valid only while the event is dispatched, so copy it again if you keep it past your callback. |
 | `addPlayerListener(PlayerListener)` | `joined(player)`, `switched(player, from, to)` (switches, failover, internal transfers) and `left(player)`, in order, on one event thread. |
 | `addCommand(PluginCommand)` | A proxy command with autocomplete, console support and the `/proxy:` prefix. `adminOnly` limits it to proxy administrators. A backend that has its own command of that name keeps it with `backend.<name>.passthroughCommands`. |
 | `addJoinListener`, `addLoginCheck` | Login-time hooks, see above. |
