@@ -605,6 +605,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     @Override
     public PacketSignal handlePacket(BedrockPacket packet) {
         boolean pendingStartGame = packet instanceof StartGamePacket && backend == connection.pendingBackend();
+        if (packet instanceof InventoryContentPacket inventoryContent && backend == connection.backend()
+                && connection.isRepeatedInventoryContent(inventoryContent)) {
+            return PacketSignal.HANDLED;
+        }
         if (packet instanceof StartGamePacket && isCurrentBackend()) {
             connection.markBackendAttemptStarted();
         }

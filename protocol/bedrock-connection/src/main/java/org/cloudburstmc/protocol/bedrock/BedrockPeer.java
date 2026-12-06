@@ -50,6 +50,10 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
 
     protected final Int2ObjectMap<BedrockSession> sessions = new Int2ObjectOpenHashMap<>();
     protected final Queue<BedrockPacketWrapper> packetQueue = PlatformDependent.newMpscQueue();
+    private final java.util.concurrent.atomic.AtomicInteger queuedPackets = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile long lastDrainedNanos = System.nanoTime();
+    private static final long MAX_BACKLOG_NANOS = Long.getLong("bedrock.maxBacklogMillis", 8000L) * 1_000_000L;
+    private static final int MAX_QUEUED_PACKETS = Integer.getInteger("bedrock.maxQueuedPackets", 20000);
     protected final Channel channel;
     protected final BedrockSessionFactory sessionFactory;
     protected ScheduledFuture<?> tickFuture;
@@ -88,10 +92,12 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
         if (!this.packetQueue.isEmpty()) {
             BedrockPacketWrapper packet;
             while ((packet = this.packetQueue.poll()) != null) {
+                this.queuedPackets.decrementAndGet();
                 this.channel.write(packet);
             }
             this.channel.flush();
         }
+        this.lastDrainedNanos = System.nanoTime();
     }
 
     private void onRakNetDisconnect(ChannelHandlerContext ctx, RakDisconnectReason reason) {
@@ -115,6 +121,13 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
     }
 
     public void sendPacket(int senderClientId, int targetClientId, BedrockPacket packet) {
+        int waiting = this.queuedPackets.incrementAndGet();
+        if (waiting > MAX_QUEUED_PACKETS || (waiting > 1000 && System.nanoTime() - this.lastDrainedNanos > MAX_BACKLOG_NANOS)) {
+            this.queuedPackets.decrementAndGet();
+            log.warn("Closing {}: {} packets are waiting to be sent to it and it is not keeping up", getSocketAddress(), waiting);
+            this.channel.close();
+            return;
+        }
         this.packetQueue.add(BedrockPacketWrapper.create(0, senderClientId, targetClientId, packet, null));
     }
 

@@ -80,8 +80,36 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         this.commandRouter = commandRouter;
     }
 
+    private static final int MAX_PACKETS_PER_SECOND = Integer.getInteger("proxy.maxClientPacketsPerSecond", 1500);
+    private static final int MAX_PACKETS_BURST = Integer.getInteger("proxy.maxClientPacketsBurst", 12000);
+    private static final int MAX_FLOOD_SECONDS = Integer.getInteger("proxy.maxClientFloodSeconds", 3);
+    private long floodWindowStartNanos = System.nanoTime();
+    private int floodWindowCount;
+    private int floodStrikes;
+
+    private boolean floodExceeded() {
+        long now = System.nanoTime();
+        floodWindowCount++;
+        if (now - floodWindowStartNanos >= 1_000_000_000L) {
+            floodStrikes = floodWindowCount > MAX_PACKETS_PER_SECOND ? floodStrikes + 1 : 0;
+            floodWindowStartNanos = now;
+            floodWindowCount = 0;
+        }
+        return floodWindowCount > MAX_PACKETS_BURST || floodStrikes >= MAX_FLOOD_SECONDS;
+    }
+
     @Override
     public PacketSignal handlePacket(BedrockPacket packet) {
+        if (floodExceeded()) {
+            System.out.printf("Disconnecting %s (%s): it is sending too many packets.%n",
+                    connection.clientLogin().authData().displayName(), connection.clientSession().getSocketAddress());
+            connection.clientSession().disconnect("You are sending too many packets.");
+            return PacketSignal.HANDLED;
+        }
+        return handlePacketChecked(packet);
+    }
+
+    private PacketSignal handlePacketChecked(BedrockPacket packet) {
         long traceSequence = -1;
         if (connection.isPacketTraceActive()) {
             traceSequence = connection.nextServerboundTraceSequence();
