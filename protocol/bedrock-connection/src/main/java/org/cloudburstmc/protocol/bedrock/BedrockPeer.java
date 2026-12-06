@@ -54,7 +54,7 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
     private volatile boolean backlogClosed;
     private volatile long lastEmptyNanos = System.nanoTime();
     private static final long MAX_BACKLOG_NANOS = Long.getLong("bedrock.maxBacklogMillis", 10000L) * 1_000_000L;
-    private static final int MAX_QUEUED_PACKETS = Integer.getInteger("bedrock.maxQueuedPackets", 8000);
+    private static final int MAX_QUEUED_PACKETS = Integer.getInteger("bedrock.maxQueuedPackets", 200000);
     protected final Channel channel;
     protected final BedrockSessionFactory sessionFactory;
     protected ScheduledFuture<?> tickFuture;
@@ -127,10 +127,19 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
             this.queuedPackets.decrementAndGet();
             return;
         }
-        if (waiting > MAX_QUEUED_PACKETS || (waiting > 50 && System.nanoTime() - this.lastEmptyNanos > MAX_BACKLOG_NANOS)) {
+        if (this.channel.parent() != null && (waiting > MAX_QUEUED_PACKETS || (waiting > 50 && System.nanoTime() - this.lastEmptyNanos > MAX_BACKLOG_NANOS))) {
             this.queuedPackets.decrementAndGet();
             this.backlogClosed = true;
-            log.warn("Closing {}: {} packets are waiting to be sent to it and it is not keeping up", getSocketAddress(), waiting);
+            java.util.Map<String, Integer> kinds = new java.util.HashMap<>();
+            for (BedrockPacketWrapper queued : this.packetQueue) {
+                if (queued.getPacket() != null) {
+                    kinds.merge(queued.getPacket().getClass().getSimpleName(), 1, Integer::sum);
+                }
+            }
+            String top = kinds.entrySet().stream().sorted(java.util.Map.Entry.<String, Integer>comparingByValue().reversed()).limit(6)
+                    .map(e -> e.getKey() + "=" + e.getValue()).collect(java.util.stream.Collectors.joining(", "));
+            log.warn("Closing {}: {} packets are waiting to be sent to it and it is not keeping up (queue last empty {} ms ago; {})",
+                    getSocketAddress(), waiting, (System.nanoTime() - this.lastEmptyNanos) / 1_000_000L, top);
             this.channel.close();
             return;
         }

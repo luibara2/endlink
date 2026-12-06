@@ -103,6 +103,10 @@ public final class ListenerSession extends BedrockServerSession implements Proxy
         if (proxyConnection == null) {
             System.out.printf("Client %s disconnected before login: %s.%n", getSocketAddress(), getDisconnectReason());
         } else {
+            org.endstone.proxy.diagnostics.PacketTraceDump.dump(getPeer().getChannel(),
+                    proxyConnection.clientLogin().authData().displayName(),
+                    "Player " + proxyConnection.clientLogin().authData().displayName() + " left from " + proxyConnection.clientAddress()
+                            + " (backend " + proxyConnection.backendName() + "): " + getDisconnectReason());
             System.out.printf(
                     "Player %s (XUID %s) left the proxy from %s (backend %s): %s.%n",
                     proxyConnection.clientLogin().authData().displayName(),

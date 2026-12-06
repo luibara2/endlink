@@ -115,6 +115,11 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
 
     private PacketRecipient inboundRecipient;
     private PacketRecipient outboundRecipient;
+    private final PacketTrace trace = PacketTrace.SIZE > 0 ? new PacketTrace(PacketTrace.SIZE) : null;
+
+    public PacketTrace trace() {
+        return this.trace;
+    }
 
     @Override
     public void handlerAdded(ChannelHandlerContext ctx) throws Exception {
@@ -129,6 +134,9 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
     protected final void encode(ChannelHandlerContext ctx, BedrockPacketWrapper msg, List<Object> out) throws Exception {
         if (msg.getPacketBuffer() != null) {
             // We have a pre-encoded packet buffer, just use that.
+            if (this.trace != null) {
+                this.trace.add('>', msg.getPacket() == null ? "raw#" + msg.getPacketId() : msg.getPacket().getClass().getSimpleName(), msg.getPacketBuffer().readableBytes(), null);
+            }
             out.add(msg.retain());
         } else {
             ByteBuf buf = ctx.alloc().buffer(128);
@@ -143,6 +151,9 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
                 }
 
                 msg.setPacketBuffer(buf.retain());
+                if (this.trace != null) {
+                    this.trace.add('>', packet.getClass().getSimpleName(), buf.readableBytes(), packet);
+                }
                 out.add(msg.retain());
             } catch (Throwable t) {
                 // One packet that will not encode must not cost the player their session.
@@ -222,6 +233,10 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
                         .retainedSlice()
                         .skipBytes(wrapper.getHeaderLength()));
                 wrapper.setPacket(unknownPacket);
+            }
+            if (this.trace != null) {
+                BedrockPacket decoded = wrapper.getPacket();
+                this.trace.add('<', decoded == null ? "raw#" + wrapper.getPacketId() : decoded.getClass().getSimpleName(), msg.writerIndex() - wrapper.getHeaderLength(), decoded);
             }
             out.add(wrapper.retain());
         } catch (Throwable t) {

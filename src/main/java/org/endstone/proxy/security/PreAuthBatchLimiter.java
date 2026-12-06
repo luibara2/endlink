@@ -38,7 +38,7 @@ import java.util.function.BooleanSupplier;
  * <p>A login normally fits in a few hundred kilobytes, but the client-data JWT carries the player's
  * skin, and a custom skin with its own geometry pushes it past 2 MB. Those players were being
  * dropped with {@code disconnect.lost}. So one batch per session may go up to
- * {@code -Dbedrock.maxPreAuthLoginBytes} (default 5 MiB), and only when it is exactly one
+ * {@code -Dbedrock.maxPreAuthLoginBytes} (default 8 MiB), and only when it is exactly one
  * {@code LoginPacket} and nothing else. That keeps the extra room from buying anything the
  * attack above needs:</p>
  *
@@ -60,11 +60,11 @@ public final class PreAuthBatchLimiter extends ChannelInboundHandlerAdapter {
             Integer.getInteger("bedrock.maxPreAuthBatchBytes", 1024 * 1024);
 
     /**
-     * Default 5 MiB. Custom skins with geometry have been seen at ~2 MB; the largest seen anywhere
-     * was just under 5 MB. Only a batch holding a single {@code LoginPacket} may use it.
+     * Default 8 MiB. Custom skins with geometry have been seen at ~2 MB, and a 6.2 MB login on 6 Dec 2026;
+     * still under the 10 MB decompression cap. Only a batch holding a single {@code LoginPacket} may use it.
      */
     public static final int MAX_PRE_AUTH_LOGIN_BYTES =
-            Integer.getInteger("bedrock.maxPreAuthLoginBytes", 5 * 1024 * 1024);
+            Integer.getInteger("bedrock.maxPreAuthLoginBytes", 8 * 1024 * 1024);
 
     private static final int LOGIN_PACKET_ID = 1;
     private static final int PACKET_ID_MASK = 0x3ff;
