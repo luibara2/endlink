@@ -46,6 +46,13 @@ public final class NetworkCommands {
         this.commandRegistry = commandRegistry;
         this.onPermissionsChanged = onPermissionsChanged == null ? () -> {
         } : onPermissionsChanged;
+        this.moderationCommands = new ModerationCommands(connectedPlayers, permissions);
+    }
+
+    private final ModerationCommands moderationCommands;
+
+    public void moderation(CommandSender sender, String command, List<String> arguments) {
+        moderationCommands.run(sender, command, arguments);
     }
 
     /**
@@ -68,9 +75,75 @@ public final class NetworkCommands {
         this.loginGate = loginGate != null ? loginGate : org.endstone.proxy.login.LoginGate.open();
     }
 
+    /**
+     * {@code /maintenance <server> on|off|status|kick [message]}: closes one backend to everyone but
+     * administrators and {@code maintenance.allow}, while it stays listed and the rest of the proxy
+     * carries on. {@code kick} moves the players who are not allowed there to the hub.
+     */
+    private boolean serverMaintenance(CommandSender sender, List<String> arguments) {
+        BackendConfig backend = arguments.isEmpty() ? null : backendDirectory.find(arguments.get(0)).orElse(null);
+        if (backend == null) {
+            return false;
+        }
+        org.endstone.proxy.maintenance.BackendMaintenance state =
+                org.endstone.proxy.maintenance.BackendMaintenance.current();
+        String action = arguments.size() > 1 ? arguments.get(1).toLowerCase(Locale.ROOT) : "status";
+        String message = String.join(" ", arguments.subList(Math.min(2, arguments.size()), arguments.size()));
+        switch (action) {
+            case "on", "enable" -> {
+                state.enable(backend.name(), message);
+                System.out.printf("%s put %s into maintenance.%n", sender.name(), backend.name());
+                sender.sendMessage(backend.name() + " is now in maintenance. Players on it stay; nobody new can join "
+                        + "except administrators. Message: " + state.messageFor(backend.name()).replace('\n', ' '));
+            }
+            case "off", "disable" -> {
+                boolean wasOn = state.disable(backend.name());
+                System.out.printf("%s ended maintenance on %s.%n", sender.name(), backend.name());
+                sender.sendMessage(wasOn ? backend.name() + " is open again." : backend.name() + " was not in maintenance.");
+            }
+            case "kick", "evacuate" -> {
+                if (!state.isUnderMaintenance(backend.name())) {
+                    sender.sendMessage(backend.name() + " is not in maintenance; turn it on first.");
+                    return true;
+                }
+                int moved = 0;
+                if (connectedPlayers != null) {
+                    for (ProxyConnection player : connectedPlayers.connections()) {
+                        if (!backend.name().equalsIgnoreCase(String.valueOf(player.backendName())) || !isInGame(player)) {
+                            continue;
+                        }
+                        if (state.mayEnter(player.clientLogin().authData().xuid(),
+                                player.clientLogin().authData().displayName(), backend.name())
+                                || state.mayEnter(player.clientLogin().authData().authorizationId(),
+                                player.clientLogin().authData().displayName(), backend.name())) {
+                            continue;
+                        }
+                        BackendSwitcher.sendMessage(player, state.messageFor(backend.name()));
+                        switcher.switchBackend(player, backendDirectory.hubBackend());
+                        moved++;
+                    }
+                }
+                sender.sendMessage("Moving " + moved + " player(s) off " + backend.name() + " to the hub.");
+            }
+            default -> sender.sendMessage(backend.name() + " is " + (state.isUnderMaintenance(backend.name())
+                    ? "in maintenance. Message: " + state.messageFor(backend.name()).replace('\n', ' ')
+                    : "open."));
+        }
+        return true;
+    }
+
     public void maintenance(CommandSender sender, List<String> arguments) {
+        if (serverMaintenance(sender, arguments)) {
+            return;
+        }
         String action = arguments.isEmpty() ? "status" : arguments.get(0).toLowerCase(java.util.Locale.ROOT);
         org.endstone.proxy.login.LoginGate gate = loginGate;
+        if (action.equals("status") || action.equals("list")) {
+            List<String> closed = org.endstone.proxy.maintenance.BackendMaintenance.current().backends();
+            if (!closed.isEmpty()) {
+                sender.sendMessage("Servers in maintenance: " + String.join(", ", closed));
+            }
+        }
         switch (action) {
             case "on", "enable" -> {
                 gate.setMaintenance(true);
@@ -95,7 +168,7 @@ public final class NetworkCommands {
             }
             case "status" -> sender.sendMessage("Maintenance is " + (gate.maintenanceEnabled() ? "ON" : "OFF")
                     + ". Message: " + gate.maintenanceMessage().replace('\n', ' '));
-            default -> sender.sendMessage("Usage: /maintenance <on|off|status>");
+            default -> sender.sendMessage("Usage: /maintenance <on|off|status> or /maintenance <server> <on|off|status|kick> [message]");
         }
     }
 

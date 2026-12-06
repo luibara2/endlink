@@ -69,6 +69,14 @@ public interface PluginContext {
         throw new UnsupportedOperationException("this proxy does not support traffic listeners");
     }
 
+    /**
+     * Changes what the server list shows: motd, version, player counts and more, per ping. See
+     * {@link PingEvent}.
+     */
+    default void addPingListener(PingListener listener) {
+        throw new UnsupportedOperationException("this proxy does not support ping listeners");
+    }
+
     /** Player join, backend switch and leave events. */
     default void addPlayerListener(PlayerListener listener) {
         throw new UnsupportedOperationException("this proxy does not support player listeners");

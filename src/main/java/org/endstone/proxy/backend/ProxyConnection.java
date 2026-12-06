@@ -738,6 +738,7 @@ public final class ProxyConnection {
             org.endstone.proxy.plugin.PluginHooks.joined(this);
         }
         clientJoinedWorld = true;
+        deliverNoticesSoon(3_000);
         // A world means the join succeeded, so the remaining candidates are no longer wanted: from
         // here on a backend loss belongs to mid-session failover.
         joinSequenceActive = false;
@@ -746,6 +747,73 @@ public final class ProxyConnection {
 
     public synchronized boolean hasClientJoinedWorld() {
         return clientJoinedWorld;
+    }
+
+    private final List<String> pendingNotices = new ArrayList<>();
+    private String lastBackendRefusal;
+    private long backendAttemptStartedMillis;
+
+    /**
+     * Something the player must read in chat but cannot yet, because they are between backends or
+     * still loading. Delivered by {@link #deliverNoticesSoon}.
+     */
+    public synchronized void queueNotice(String message) {
+        if (message != null && !message.isBlank()) {
+            pendingNotices.add(message);
+        }
+    }
+
+    /**
+     * Sends queued notices once the client has had time to spawn; a message sent while the loading
+     * screen is up is simply lost.
+     */
+    public void deliverNoticesSoon(long delayMillis) {
+        synchronized (this) {
+            if (pendingNotices.isEmpty()) {
+                return;
+            }
+        }
+        Thread thread = new Thread(() -> {
+            try {
+                Thread.sleep(delayMillis);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            List<String> messages;
+            synchronized (this) {
+                messages = new ArrayList<>(pendingNotices);
+                pendingNotices.clear();
+            }
+            for (String message : messages) {
+                BackendSwitcher.sendMessage(this, message);
+            }
+        }, "endlink-notices");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    /** What the last backend that refused this player said, or null. Cleared when read. */
+    public synchronized String takeBackendRefusal() {
+        String refusal = lastBackendRefusal;
+        lastBackendRefusal = null;
+        return refusal;
+    }
+
+    public synchronized void rememberBackendRefusal(String refusal) {
+        if (refusal != null && !refusal.isBlank()) {
+            lastBackendRefusal = refusal;
+        }
+    }
+
+    public synchronized void markBackendAttemptStarted() {
+        backendAttemptStartedMillis = System.currentTimeMillis();
+    }
+
+    /** Whether the current backend attempt began less than {@code windowMillis} ago. */
+    public synchronized boolean isWithinBackendAttempt(long windowMillis) {
+        return backendAttemptStartedMillis > 0
+                && System.currentTimeMillis() - backendAttemptStartedMillis <= windowMillis;
     }
 
     public synchronized void rememberChunkRadius(int radius, int maxRadius) {

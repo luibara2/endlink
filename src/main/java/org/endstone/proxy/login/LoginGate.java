@@ -128,6 +128,12 @@ public final class LoginGate {
     }
 
     public Optional<String> refusal(LoginAttempt attempt) {
+        Optional<org.endstone.proxy.plugin.Moderation.Entry> ban =
+                org.endstone.proxy.moderation.ProxyModeration.current().banOf(attempt.xuid(), attempt.name());
+        if (ban.isPresent()) {
+            System.out.printf("Refused banned player %s (%s).%n", attempt.name(), attempt.xuid());
+            return Optional.of(ban.get().describe(System.currentTimeMillis()));
+        }
         if (maintenanceEnabled.get() && !mayJoinDuringMaintenance(attempt.xuid(), attempt.name())) {
             return Optional.of(maintenance.message());
         }

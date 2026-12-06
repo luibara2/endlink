@@ -13,7 +13,7 @@ import java.util.Locale;
  * "lobby  # try list". That has already cost a player their session once, so every comma-list
  * setting strips a trailing comment and says so rather than matching nothing in silence.
  */
-final class ConfigValues {
+public final class ConfigValues {
     private ConfigValues() {
     }
 
@@ -23,7 +23,7 @@ final class ConfigValues {
      *
      * @param setting the property name, used only in the inline-comment warning
      */
-    static List<String> commaList(String value, String setting) {
+    public static List<String> commaList(String value, String setting) {
         if (value == null || value.isBlank()) {
             return List.of();
         }

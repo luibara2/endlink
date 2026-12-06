@@ -42,6 +42,10 @@ final class JoinFailover {
         }
 
         BackendConfig next = connection.nextJoinCandidate();
+        String refusal = connection.takeBackendRefusal();
+        if (next != null && refusal != null) {
+            connection.queueNotice("Could not join " + failedBackendName + ": " + refusal);
+        }
         if (next == null) {
             connection.endJoinSequence();
             System.out.printf(
@@ -50,7 +54,9 @@ final class JoinFailover {
                     failedBackendName,
                     reason
             );
-            connection.clientSession().disconnect("All servers are offline. Please try again shortly.");
+            connection.clientSession().disconnect(refusal != null
+                    ? refusal
+                    : "All servers are offline. Please try again shortly.");
             return true;
         }
 

@@ -35,6 +35,33 @@ public interface PluginRuntime {
     default void broadcast(String message) {
     }
 
+    /** Proxy-wide bans and mutes. */
+    default Moderation moderation() {
+        throw new UnsupportedOperationException("this proxy does not provide moderation");
+    }
+
+    /**
+     * Removes a connected player from the whole proxy, showing them {@code reason}.
+     *
+     * @return false when nobody by that name is online
+     */
+    default boolean kick(String name, String reason) {
+        return false;
+    }
+
+    /**
+     * Opens or closes one backend to everyone but administrators and {@code maintenance.allow}. The
+     * backend stays listed; a refused player is told it is in maintenance, with {@code message} or the
+     * configured default when that is blank. Players already on it are not moved.
+     */
+    default void setServerMaintenance(String backend, boolean enabled, String message) {
+        throw new UnsupportedOperationException("this proxy does not support per-server maintenance");
+    }
+
+    default boolean isServerMaintenance(String backend) {
+        return false;
+    }
+
     /**
      * This addon's own scheduler, shut down when the addon is disabled, so the addon need not track
      * its tasks itself.

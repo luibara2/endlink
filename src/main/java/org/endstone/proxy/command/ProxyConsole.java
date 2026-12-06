@@ -90,6 +90,12 @@ public final class ProxyConsole {
             case "perm", "permission" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
             case "addons", "plugins" -> networkCommands.addons(sender, arguments);
+            case "gban", "ban" -> networkCommands.moderation(sender, "gban", arguments);
+            case "gunban", "unban", "pardon" -> networkCommands.moderation(sender, "gunban", arguments);
+            case "gkick", "kick" -> networkCommands.moderation(sender, "gkick", arguments);
+            case "gmute", "mute" -> networkCommands.moderation(sender, "gmute", arguments);
+            case "gunmute", "unmute" -> networkCommands.moderation(sender, "gunmute", arguments);
+            case "gbans", "banlist" -> networkCommands.moderation(sender, "gbans", arguments);
             case "stop", "end" -> {
                 sender.sendMessage("Stopping the proxy.");
                 shutdown.run();
@@ -112,6 +118,12 @@ public final class ProxyConsole {
         sender.sendMessage("perm list                  - every runtime grant");
         sender.sendMessage("maintenance <on|off|status> - only allowed players may join");
         sender.sendMessage("addons [list|load <file.jar>|unload <name>|reload <name>] - manage addons without a restart");
+        sender.sendMessage("ban <player|xuid:..> [5h|7d|perm] [reason] - ban from the whole proxy");
+        sender.sendMessage("unban <player|xuid:..>     - lift a proxy ban");
+        sender.sendMessage("kick <player> [reason]     - remove a player from the proxy");
+        sender.sendMessage("mute <player> [5h|perm] [reason] / unmute <player> - proxy-wide mute");
+        sender.sendMessage("banlist [mutes]            - list proxy bans or mutes");
+        sender.sendMessage("maintenance <server> <on|off|status|kick> [message] - per-server maintenance");
         sender.sendMessage("stop                       - shut the proxy down");
         for (org.endstone.proxy.plugin.PluginCommand command : org.endstone.proxy.plugin.PluginHooks.commands()) {
             sender.sendMessage(String.format("%-26s - %s (addon)", command.name(), command.description()));

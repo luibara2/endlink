@@ -112,6 +112,17 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             return PacketSignal.HANDLED;
         }
 
+        if (packet instanceof org.cloudburstmc.protocol.bedrock.packet.TextPacket chat
+                && chat.getType() == org.cloudburstmc.protocol.bedrock.packet.TextPacket.Type.CHAT
+                && refuseIfMuted()) {
+            return PacketSignal.HANDLED;
+        }
+        if (packet instanceof CommandRequestPacket mutedCheck
+                && isMutedCommand(mutedCheck.getCommand())
+                && refuseIfMuted()) {
+            return PacketSignal.HANDLED;
+        }
+
         if (packet instanceof UnknownPacket unknownPacket && !unknownPacket.isRelayable()) {
             // The same rule as the clientbound path, in the direction that protects the backend. A
             // client is free to send anything, so a malformed serverbound packet is the ordinary
@@ -380,6 +391,35 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
 
         sendToBackend(connection.backend(), packet, traceSequence);
         return PacketSignal.HANDLED;
+    }
+
+    private boolean isMutedCommand(String commandLine) {
+        if (commandLine == null) {
+            return false;
+        }
+        String line = commandLine.trim();
+        if (line.startsWith("/")) {
+            line = line.substring(1);
+        }
+        int space = line.indexOf(' ');
+        String word = space < 0 ? line : line.substring(0, space);
+        int colon = word.indexOf(':');
+        if (colon >= 0) {
+            word = word.substring(colon + 1);
+        }
+        return org.endstone.proxy.moderation.ProxyModeration.current().isMutedCommand(word);
+    }
+
+    private boolean refuseIfMuted() {
+        java.util.Optional<org.endstone.proxy.plugin.Moderation.Entry> mute =
+                org.endstone.proxy.moderation.ProxyModeration.current().muteOf(
+                        connection.clientLogin().authData().xuid(),
+                        connection.clientLogin().authData().displayName());
+        if (mute.isEmpty()) {
+            return false;
+        }
+        BackendSwitcher.sendMessage(connection, mute.get().describe(System.currentTimeMillis()));
+        return true;
     }
 
     private PacedResourcePackSender proxyPackSender(ProxyResourcePackRegistry registry) {

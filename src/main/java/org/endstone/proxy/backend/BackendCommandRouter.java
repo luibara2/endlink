@@ -65,6 +65,8 @@ public final class BackendCommandRouter {
             case "perm" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
             case "addons" -> networkCommands.addons(sender, arguments);
+            case "gban", "gunban", "gkick", "gmute", "gunmute", "gbans" ->
+                    networkCommands.moderation(sender, name, arguments);
             default -> {
                 if (!org.endstone.proxy.plugin.PluginHooks.runCommand(sender, name, command.originalCommandLine())) {
                     sender.sendMessage("Unknown proxy command: " + name);
@@ -78,6 +80,8 @@ public final class BackendCommandRouter {
             BackendSwitcher.sendMessage(connection, "Servers: " + backendDirectory.backends().stream()
                     .map(BackendConfig::name)
                     .filter(name -> mayJoin(connection, name))
+                    .map(name -> org.endstone.proxy.maintenance.BackendMaintenance.current().isUnderMaintenance(name)
+                            ? name + " (maintenance)" : name)
                     .collect(Collectors.joining(", ")));
             BackendSwitcher.sendMessage(connection,
                     "You are on " + connection.backendName() + ". Use /server <name> to switch.");

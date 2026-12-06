@@ -33,6 +33,12 @@ public final class BackendSwitcher {
             sendMessage(connection, "You are already connected to " + backend.name() + ".");
             return false;
         }
+        org.endstone.proxy.maintenance.BackendMaintenance maintenance =
+                org.endstone.proxy.maintenance.BackendMaintenance.current();
+        if (!maintenance.mayEnter(connection, backend.name())) {
+            sendMessage(connection, maintenance.messageFor(backend.name()));
+            return false;
+        }
         if (connection.beginBackendSwitch(backend.name()) != ProxyConnection.SwitchStart.STARTED) {
             sendMessage(connection, "Already connecting to " + connection.backendSwitchTarget() + ".");
             return false;
@@ -80,6 +86,13 @@ public final class BackendSwitcher {
                 attempts++;
                 if (BackendSwitchAttempt.run(backendConnector, connection, backend, switchConfig.timeoutMillis())) {
                     switched = true;
+                    return;
+                }
+                String refusal = connection.takeBackendRefusal();
+                if (refusal != null) {
+                    System.out.printf("Backend %s refused %s: %s.%n", backend.name(),
+                            connection.clientLogin().authData().displayName(), refusal);
+                    sendMessage(connection, String.format("Could not join %s: %s", backend.name(), refusal));
                     return;
                 }
                 // Include the pause in the check, so we never sleep only to give up on waking.

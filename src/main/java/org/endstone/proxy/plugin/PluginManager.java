@@ -55,6 +55,7 @@ public final class PluginManager {
     private final List<NamedPacketListener> packetListeners = new ArrayList<>();
     private final List<NamedPlayerListener> playerListeners = new ArrayList<>();
     private final List<NamedTrafficListener> trafficListeners = new ArrayList<>();
+    private final List<NamedPingListener> pingListeners = new ArrayList<>();
     private final List<NamedCommand> commands = new ArrayList<>();
     private final Map<LoadedPlugin, ScopedPluginRuntime> pluginRuntimes = new IdentityHashMap<>();
     private PluginRuntime readyRuntime;
@@ -78,6 +79,9 @@ public final class PluginManager {
     }
 
     public record NamedTrafficListener(String pluginName, TrafficListener listener) {
+    }
+
+    public record NamedPingListener(String pluginName, PingListener listener) {
     }
 
     public record NamedCommand(String pluginName, PluginCommand command) {
@@ -125,6 +129,10 @@ public final class PluginManager {
 
     public synchronized List<NamedPlayerListener> playerListeners() {
         return List.copyOf(playerListeners);
+    }
+
+    public synchronized List<NamedPingListener> pingListeners() {
+        return List.copyOf(pingListeners);
     }
 
     public synchronized List<NamedTrafficListener> trafficListeners() {
@@ -223,6 +231,7 @@ public final class PluginManager {
         int packetListenerCount = packetListeners.size();
         int playerListenerCount = playerListeners.size();
         int trafficListenerCount = trafficListeners.size();
+        int pingListenerCount = pingListeners.size();
         int commandCount = commands.size();
         try {
             plugin.onEnable(new Context(name, dataFolder));
@@ -234,6 +243,7 @@ public final class PluginManager {
             packetListeners.subList(packetListenerCount, packetListeners.size()).clear();
             playerListeners.subList(playerListenerCount, playerListeners.size()).clear();
             trafficListeners.subList(trafficListenerCount, trafficListeners.size()).clear();
+            pingListeners.subList(pingListenerCount, pingListeners.size()).clear();
             commands.subList(commandCount, commands.size()).clear();
             try {
                 classLoader.close();
@@ -296,6 +306,7 @@ public final class PluginManager {
         packetListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         playerListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         trafficListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
+        pingListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         commands.removeIf(entry -> entry.pluginName().equals(pluginName));
         // The addon's protocol edges leave the live graph with it; a reloaded jar registers its own
         // again through addProtocolUpgrade.
@@ -535,6 +546,14 @@ public final class PluginManager {
         }
 
         @Override
+        public void addPingListener(PingListener listener) {
+            if (listener == null) {
+                throw new IllegalArgumentException("listener cannot be null");
+            }
+            pingListeners.add(new NamedPingListener(name, listener));
+        }
+
+        @Override
         public void addTrafficListener(TrafficListener listener) {
             if (listener == null) {
                 throw new IllegalArgumentException("listener cannot be null");
@@ -601,6 +620,26 @@ public final class PluginManager {
         @Override
         public void broadcast(String message) {
             delegate.broadcast(message);
+        }
+
+        @Override
+        public Moderation moderation() {
+            return delegate.moderation();
+        }
+
+        @Override
+        public boolean kick(String name, String reason) {
+            return delegate.kick(name, reason);
+        }
+
+        @Override
+        public void setServerMaintenance(String backend, boolean enabled, String message) {
+            delegate.setServerMaintenance(backend, enabled, message);
+        }
+
+        @Override
+        public boolean isServerMaintenance(String backend) {
+            return delegate.isServerMaintenance(backend);
         }
 
         @Override

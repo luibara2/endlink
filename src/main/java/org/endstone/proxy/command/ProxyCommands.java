@@ -16,7 +16,13 @@ public final class ProxyCommands {
                 new ProxyCommand("alert", "Broadcast a message to every player on the network"),
                 new ProxyCommand("perm", "Grant or revoke proxy permissions"),
                 new ProxyCommand("maintenance", "Turn maintenance mode on or off"),
-                new ProxyCommand("addons", "List, load, unload or reload proxy addons")
+                new ProxyCommand("addons", "List, load, unload or reload proxy addons"),
+                new ProxyCommand("gban", "Ban a player from the whole proxy"),
+                new ProxyCommand("gunban", "Lift a proxy-wide ban"),
+                new ProxyCommand("gkick", "Kick a player from the whole proxy"),
+                new ProxyCommand("gmute", "Mute a player on every server"),
+                new ProxyCommand("gunmute", "Lift a proxy-wide mute"),
+                new ProxyCommand("gbans", "List proxy-wide bans or mutes")
         );
     }
 }

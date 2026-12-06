@@ -199,11 +199,58 @@ public final class BackendFailover {
         return true;
     }
 
+    /**
+     * Moves a player who was kicked within moments of arriving to a fallback, telling them why in
+     * chat rather than ending their proxy session.
+     *
+     * @return false when there is nowhere else to send them, so the kick should pass through
+     */
+    public boolean beginKickRelay(ProxyConnection connection, String kickedBackendName, String text) {
+        if (!failoverConfig.enabled() || !connection.clientSession().isConnected()
+                || !connection.hasClientJoinedWorld()) {
+            return false;
+        }
+        if (connection.isSwitchingBackend() || connection.pendingBackend() != null) {
+            return false;
+        }
+        List<BackendConfig> targets = targets(failoverConfig, backendDirectory, kickedBackendName).stream()
+                .filter(target -> !target.name().equalsIgnoreCase(kickedBackendName))
+                .toList();
+        if (targets.isEmpty()) {
+            return false;
+        }
+        if (connection.beginFailover() != ProxyConnection.FailoverStart.STARTED) {
+            return false;
+        }
+        BackendSwitchReset staleReset = connection.backendSwitchReset();
+        if (staleReset != null) {
+            staleReset.abandon(connection);
+        }
+        String notice = "Could not join " + kickedBackendName + ": " + text;
+        Thread thread = new Thread(
+                () -> run(connection, kickedBackendName, text, targets, notice),
+                "backend-kick-relay-" + kickedBackendName
+        );
+        thread.setDaemon(true);
+        thread.start();
+        return true;
+    }
+
     private void run(
             ProxyConnection connection,
             String lostBackendName,
             CharSequence reason,
             List<BackendConfig> targets
+    ) {
+        run(connection, lostBackendName, reason, targets, null);
+    }
+
+    private void run(
+            ProxyConnection connection,
+            String lostBackendName,
+            CharSequence reason,
+            List<BackendConfig> targets,
+            String kickNotice
     ) {
         try {
             System.out.printf(
@@ -213,12 +260,21 @@ public final class BackendFailover {
                     reason,
                     targets.stream().map(BackendConfig::name).toList()
             );
-            sendMessage(connection, "Lost connection to " + lostBackendName + ".");
+            if (kickNotice == null) {
+                sendMessage(connection, "Lost connection to " + lostBackendName + ".");
+            } else {
+                connection.queueNotice(kickNotice);
+            }
             for (BackendConfig target : targets) {
                 if (!connection.clientSession().isConnected()) {
                     return;
                 }
-                sendMessage(connection, "Moving you to " + target.name() + "...");
+                if (!org.endstone.proxy.maintenance.BackendMaintenance.current().mayEnter(connection, target.name())) {
+                    continue;
+                }
+                if (kickNotice == null) {
+                    sendMessage(connection, "Moving you to " + target.name() + "...");
+                }
                 if (attempt(connection, target)) {
                     System.out.printf(
                             "Failed over %s from backend %s to %s.%n",
@@ -226,6 +282,7 @@ public final class BackendFailover {
                             lostBackendName,
                             target.name()
                     );
+                    connection.deliverNoticesSoon(2_500);
                     return;
                 }
             }

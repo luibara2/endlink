@@ -37,7 +37,8 @@ public record PermissionsConfig(Set<String> admins, Set<String> adminCommands, S
      * Commands that stay administrator-only whatever the config says, because opening them hands
      * over the proxy itself rather than one capability.
      */
-    public static final Set<String> ALWAYS_ADMIN = Set.of("perm", "maintenance", "addons");
+    public static final Set<String> ALWAYS_ADMIN = Set.of("perm", "maintenance", "addons",
+            "gban", "gunban", "gkick", "gmute", "gunmute", "gbans");
 
     public PermissionsConfig {
         admins = lowercased(admins);

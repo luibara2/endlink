@@ -30,6 +30,7 @@ public final class PluginHooks {
     private static volatile List<PluginManager.NamedPacketListener> packetListeners = List.of();
     private static volatile List<PluginManager.NamedPlayerListener> playerListeners = List.of();
     private static volatile List<PluginManager.NamedTrafficListener> trafficListeners = List.of();
+    private static volatile List<PluginManager.NamedPingListener> pingListeners = List.of();
     private static final java.util.concurrent.atomic.AtomicLong connectionIds = new java.util.concurrent.atomic.AtomicLong();
     private static volatile Map<String, PluginManager.NamedCommand> commands = Map.of();
     private static volatile Services services;
@@ -39,6 +40,7 @@ public final class PluginHooks {
         packetListeners = List.copyOf(manager.packetListeners());
         playerListeners = List.copyOf(manager.playerListeners());
         trafficListeners = List.copyOf(manager.trafficListeners());
+        pingListeners = List.copyOf(manager.pingListeners());
         Map<String, PluginManager.NamedCommand> byName = new LinkedHashMap<>();
         for (PluginManager.NamedCommand command : manager.commands()) {
             byName.put(command.command().name(), command);
@@ -57,6 +59,7 @@ public final class PluginHooks {
         packetListeners = List.of();
         playerListeners = List.of();
         trafficListeners = List.of();
+        pingListeners = List.of();
         commands = Map.of();
         if (events != null) {
             events.shutdown();
@@ -128,6 +131,21 @@ public final class PluginHooks {
     /** A new id for a client connection, unique for the life of the process. See {@link TrafficEvent#connectionId()}. */
     public static long nextConnectionId() {
         return connectionIds.incrementAndGet();
+    }
+
+    public static boolean hasPingListeners() {
+        return !pingListeners.isEmpty();
+    }
+
+    /** Lets every addon change a ping answer. A failing listener is reported and skipped. */
+    public static void ping(PingEvent event) {
+        for (PluginManager.NamedPingListener named : pingListeners) {
+            try {
+                named.listener().onPing(event);
+            } catch (Throwable throwable) {
+                System.out.printf("[%s] ping listener failed: %s%n", named.pluginName(), throwable);
+            }
+        }
     }
 
     public static boolean hasTrafficListeners() {

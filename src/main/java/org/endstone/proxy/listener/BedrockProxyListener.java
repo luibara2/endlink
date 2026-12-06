@@ -125,6 +125,39 @@ public final class BedrockProxyListener {
                 }
             }
         }
+
+        @Override
+        public org.endstone.proxy.plugin.Moderation moderation() {
+            return org.endstone.proxy.moderation.ProxyModeration.current();
+        }
+
+        @Override
+        public boolean kick(String name, String reason) {
+            return connectedPlayers.findByName(name).map(connection -> {
+                connection.clientSession().disconnect(reason == null || reason.isBlank()
+                        ? "You were kicked from the network." : reason);
+                return true;
+            }).orElse(false);
+        }
+
+        @Override
+        public void setServerMaintenance(String backend, boolean enabled, String message) {
+            BackendDirectory directory = runtimeBackendDirectory;
+            if (directory == null || directory.find(backend).isEmpty()) {
+                throw new IllegalArgumentException("unknown backend: " + backend);
+            }
+            String name = directory.find(backend).orElseThrow().name();
+            if (enabled) {
+                org.endstone.proxy.maintenance.BackendMaintenance.current().enable(name, message);
+            } else {
+                org.endstone.proxy.maintenance.BackendMaintenance.current().disable(name);
+            }
+        }
+
+        @Override
+        public boolean isServerMaintenance(String backend) {
+            return org.endstone.proxy.maintenance.BackendMaintenance.current().isUnderMaintenance(backend);
+        }
     }
 
     public BedrockProxyListener(ProxyConfig config) {
@@ -440,7 +473,11 @@ public final class BedrockProxyListener {
             ProxyResourcePackRegistry resourcePackRegistry,
             SecurityConfig security
     ) {
-        return new ServerBootstrap()
+        ServerBootstrap bootstrap = new ServerBootstrap();
+        if (trusted == null) {
+            bootstrap.option(RakChannelOption.RAK_HANDLE_PING, true).handler(new RakPingResponder());
+        }
+        return bootstrap
                 .group(eventLoopGroup)
                 .channelFactory(RakChannelFactory.server(
                         NioDatagramChannel.class,
@@ -564,7 +601,7 @@ public final class BedrockProxyListener {
                     .setMaxPendingJoins(nethernet.maxPendingJoins())
                     .setAdvertisedAddresses(nethernet.advertisedAddresses())
                     .setRequiresTls(nethernet.requireTls())
-                    .setMotdProvider((host, remoteAddress, client) -> netherNetMotd());
+                    .setMotdProvider((host, remoteAddress, client) -> netherNetMotd(remoteAddress));
             if (nethernet.https()) {
                 builder.setHttpsPem(nethernet.httpsCertificate().toFile(), nethernet.httpsPrivateKey().toFile());
             }
@@ -602,16 +639,17 @@ public final class BedrockProxyListener {
         }
     }
 
-    private PongData netherNetMotd() {
-        BedrockCodec codec = protocolRegistry.advertisedClientCodec();
+    private PongData netherNetMotd(InetSocketAddress remote) {
+        org.endstone.proxy.plugin.PingEvent event =
+                pingEvent(remote, true, protocolRegistry.advertisedClientCodec(), true);
         return new PongData.Builder()
-                .setServerName(config.motd())
-                .setLevelName(config.subMotd())
-                .setProtocol(codec.getProtocolVersion())
-                .setVersion(codec.getMinecraftVersion())
-                .setGameType(gameTypeId(config.gameType()))
-                .setPlayerCount(connectedPlayers.size())
-                .setMaxPlayerCount(config.maxPlayers())
+                .setServerName(event.motd())
+                .setLevelName(event.subMotd())
+                .setProtocol(event.protocol())
+                .setVersion(event.version())
+                .setGameType(gameTypeId(event.gameType()))
+                .setPlayerCount(event.onlinePlayers())
+                .setMaxPlayerCount(event.maxPlayers())
                 .setOnlineAuth(true)
                 .build();
     }
@@ -753,23 +791,74 @@ public final class BedrockProxyListener {
      *                talk to. The public listener always advertises the newest version.
      */
     private BedrockPong advertisement(TrustedListenerSpec trusted) {
-        int port = config.listenAddress().getPort();
         BedrockCodec advertisedCodec = trusted != null
                 ? trusted.advertisedCodec()
                 : protocolRegistry.advertisedClientCodec();
+        org.endstone.proxy.plugin.PingEvent event = pingEvent(null, false, advertisedCodec, trusted == null);
+        return pong(event);
+    }
+
+    private BedrockPong pong(org.endstone.proxy.plugin.PingEvent event) {
+        int port = config.listenAddress().getPort();
         return new BedrockPong()
                 .edition("MCPE")
-                .motd(config.motd())
-                .protocolVersion(advertisedCodec.getProtocolVersion())
-                .version(advertisedCodec.getMinecraftVersion())
-                .playerCount(connectedPlayers.size())
-                .maximumPlayerCount(config.maxPlayers())
+                .motd(event.motd())
+                .protocolVersion(event.protocol())
+                .version(event.version())
+                .playerCount(event.onlinePlayers())
+                .maximumPlayerCount(event.maxPlayers())
                 .serverId(serverId)
-                .subMotd(config.subMotd())
-                .gameType(config.gameType())
+                .subMotd(event.subMotd())
+                .gameType(event.gameType())
                 .nintendoLimited(false)
                 .ipv4Port(port)
                 .ipv6Port(port);
+    }
+
+    /**
+     * The proxy's own answer to a ping, after every addon has had its say. Trusted listeners are
+     * addon-internal and never run the hooks.
+     */
+    private org.endstone.proxy.plugin.PingEvent pingEvent(
+            InetSocketAddress remote,
+            boolean netherNet,
+            BedrockCodec codec,
+            boolean runHooks
+    ) {
+        org.endstone.proxy.plugin.PingEvent event = new org.endstone.proxy.plugin.PingEvent(
+                remote,
+                netherNet,
+                config.motd(),
+                config.subMotd(),
+                config.gameType(),
+                codec.getProtocolVersion(),
+                codec.getMinecraftVersion(),
+                connectedPlayers.size(),
+                config.maxPlayers()
+        );
+        if (runHooks && org.endstone.proxy.plugin.PluginHooks.hasPingListeners()) {
+            org.endstone.proxy.plugin.PluginHooks.ping(event);
+        }
+        return event;
+    }
+
+    /** Answers RakNet pings itself, so addons see the asker and every ping gets fresh numbers. */
+    private final class RakPingResponder extends io.netty.channel.ChannelInboundHandlerAdapter {
+        @Override
+        public void channelRead(io.netty.channel.ChannelHandlerContext ctx, Object message) {
+            if (!(message instanceof org.cloudburstmc.netty.channel.raknet.RakPing ping)) {
+                ctx.fireChannelRead(message);
+                return;
+            }
+            BedrockPong answer;
+            try {
+                answer = pong(pingEvent(ping.getSender(), false, protocolRegistry.advertisedClientCodec(), true));
+            } catch (RuntimeException exception) {
+                System.out.printf("Could not answer a ping: %s%n", exception);
+                return;
+            }
+            ctx.writeAndFlush(ping.reply(0L, answer.toByteBuf()));
+        }
     }
 
     /**

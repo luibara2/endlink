@@ -265,6 +265,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     packet.getStatus(),
                     backendName
             );
+            connection.rememberBackendRefusal(RefusalText.of(packet.getStatus()));
             rejectLogin(String.valueOf(packet.getStatus()));
         }
         return PacketSignal.HANDLED;
@@ -317,6 +318,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                 packet.getFilteredMessage()
         );
         warnPreHandshakeDisconnect(packet);
+        connection.rememberBackendRefusal(RefusalText.of(packet));
         // The backend has refused this login and is about to drop the connection. Failing now moves
         // the player on at once rather than after RakNet's 10s timeout, and closing it ourselves means
         // the proxy never holds a connection the backend has already given up on.

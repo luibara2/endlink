@@ -219,9 +219,47 @@ public final class AvailableCommandsInjector {
                                     freeTextParameter("name", freeTextType)
                             })
                     };
-            case "maintenance" -> new CommandOverloadData[]{
+            case "maintenance" -> freeTextType == null
+                    ? new CommandOverloadData[]{
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    fixedEnumParameter("action", "ProxyMaintenanceActions", MAINTENANCE_ACTIONS, true)
+                            })
+                    }
+                    : new CommandOverloadData[]{
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    fixedEnumParameter("action", "ProxyMaintenanceActions", MAINTENANCE_ACTIONS, true)
+                            }),
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    backendNameParameter("server"),
+                                    fixedEnumParameter("state", "ProxyMaintenanceStates",
+                                            List.of("on", "off", "status", "kick"), false)
+                            }),
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    backendNameParameter("server"),
+                                    fixedEnumParameter("state", "ProxyMaintenanceStatesMsg",
+                                            List.of("on", "off", "status", "kick"), false),
+                                    freeTextParameter("message", freeTextType)
+                            })
+                    };
+            case "gban", "gmute", "gkick" -> freeTextType == null
+                    ? new CommandOverloadData[]{new CommandOverloadData(false, new CommandParamData[]{
+                            playerParameter("player", false)
+                    })}
+                    : new CommandOverloadData[]{
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    playerParameter("player", false)
+                            }),
+                            new CommandOverloadData(false, new CommandParamData[]{
+                                    playerParameter("player", false),
+                                    freeTextParameter("duration_and_reason", freeTextType)
+                            })
+                    };
+            case "gunban", "gunmute" -> new CommandOverloadData[]{
+                    new CommandOverloadData(false, new CommandParamData[]{playerParameter("player", false)})
+            };
+            case "gbans" -> new CommandOverloadData[]{
                     new CommandOverloadData(false, new CommandParamData[]{
-                            fixedEnumParameter("action", "ProxyMaintenanceActions", MAINTENANCE_ACTIONS, true)
+                            fixedEnumParameter("kind", "ProxyBanLists", List.of("bans", "mutes"), true)
                     })
             };
             case "alert" -> freeTextType == null

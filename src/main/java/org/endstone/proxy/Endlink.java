@@ -44,7 +44,31 @@ public final class Endlink {
         BedrockProxyListener listener = new BedrockProxyListener(config, permissions, pluginManager);
         org.endstone.proxy.config.MaintenanceConfig maintenance =
                 org.endstone.proxy.config.MaintenanceConfig.load(configPath);
-        listener.setLoginGate(org.endstone.proxy.login.LoginGate.of(maintenance, pluginManager, permissions));
+        org.endstone.proxy.login.LoginGate loginGate =
+                org.endstone.proxy.login.LoginGate.of(maintenance, pluginManager, permissions);
+        listener.setLoginGate(loginGate);
+
+        java.util.Properties raw = new java.util.Properties();
+        try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(configPath)) {
+            raw.load(reader);
+        } catch (java.io.IOException ignored) {
+        }
+        org.endstone.proxy.moderation.ProxyModeration moderation = new org.endstone.proxy.moderation.ProxyModeration(
+                configPath.toAbsolutePath().resolveSibling("moderation.tsv"));
+        if (raw.containsKey("moderation.mutedCommands")) {
+            moderation.mutedCommands(new java.util.LinkedHashSet<>(org.endstone.proxy.config.ConfigValues
+                    .commaList(raw.getProperty("moderation.mutedCommands"), "moderation.mutedCommands")));
+        }
+        org.endstone.proxy.moderation.ProxyModeration.install(moderation);
+        org.endstone.proxy.maintenance.BackendMaintenance serverMaintenance =
+                new org.endstone.proxy.maintenance.BackendMaintenance(
+                        configPath.toAbsolutePath().resolveSibling("maintenance-servers.tsv"),
+                        raw.getProperty("maintenance.serverMessage"));
+        serverMaintenance.bypass(loginGate::mayJoinDuringMaintenance);
+        org.endstone.proxy.maintenance.BackendMaintenance.install(serverMaintenance);
+        if (!serverMaintenance.backends().isEmpty()) {
+            System.out.println("Servers in maintenance: " + String.join(", ", serverMaintenance.backends()));
+        }
         if (maintenance.enabled()) {
             System.out.println("Maintenance mode is ON: only maintenance.allow players and admins can join.");
         }

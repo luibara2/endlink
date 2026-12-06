@@ -192,6 +192,22 @@ public final class BackendConnector {
      */
     public void connect(ProxyConnection connection) {
         List<BackendConfig> candidates = joinCandidates(connection);
+        org.endstone.proxy.maintenance.BackendMaintenance maintenance =
+                org.endstone.proxy.maintenance.BackendMaintenance.current();
+        BackendConfig routed = candidates.get(0);
+        List<BackendConfig> open = candidates.stream()
+                .filter(candidate -> maintenance.mayEnter(connection, candidate.name()))
+                .toList();
+        if (open.isEmpty()) {
+            System.out.printf("%s refused: %s is in maintenance and nothing else is open.%n",
+                    connection.clientLogin().authData().displayName(), routed.name());
+            connection.clientSession().disconnect(maintenance.messageFor(routed.name()));
+            return;
+        }
+        if (!maintenance.mayEnter(connection, routed.name())) {
+            connection.queueNotice(maintenance.messageFor(routed.name()));
+        }
+        candidates = open;
         BackendConfig first = candidates.get(0);
         connection.beginJoinSequence(candidates.subList(1, candidates.size()));
         connect(connection, first);
@@ -405,6 +421,7 @@ public final class BackendConnector {
 
     public void connect(ProxyConnection connection, BackendConfig backendConfig) {
         connection.beginJoinAttempt();
+        connection.markBackendAttemptStarted();
         connectInternal(connection, backendConfig, true, new BackendActivation() {
             @Override
             public void onReady(BackendSession backend) {
@@ -444,6 +461,7 @@ public final class BackendConnector {
      *         after this method returns — so it is reported here rather than thrown.
      */
     public CompletableFuture<Void> connectForSwitch(ProxyConnection connection, BackendConfig backendConfig) {
+        connection.markBackendAttemptStarted();
         CompletableFuture<Void> completion = new CompletableFuture<>();
         try {
             connectInternal(connection, backendConfig, false, new BackendActivation() {

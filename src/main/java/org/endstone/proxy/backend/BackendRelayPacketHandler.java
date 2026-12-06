@@ -605,6 +605,16 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     @Override
     public PacketSignal handlePacket(BedrockPacket packet) {
         boolean pendingStartGame = packet instanceof StartGamePacket && backend == connection.pendingBackend();
+        if (packet instanceof StartGamePacket && isCurrentBackend()) {
+            connection.markBackendAttemptStarted();
+        }
+        if (packet instanceof DisconnectPacket pendingKick && backend == connection.pendingBackend()) {
+            String text = RefusalText.of(pendingKick);
+            connection.rememberBackendRefusal(text);
+            System.out.printf("Backend %s refused %s during a switch: %s.%n",
+                    backendName, connection.clientLogin().authData().displayName(), text);
+            return PacketSignal.HANDLED;
+        }
         if (connection.pendingBackend() != null && backend == connection.backend()) {
             if (connection.isPacketTraceActive()) {
                 System.out.printf(
@@ -3886,6 +3896,9 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (failover == null) {
             return false;
         }
+        if (relayEarlyKick(packet)) {
+            return true;
+        }
         CharSequence reason;
         // Whether the backend wrote something for this player, which is what separates a ban from a
         // host going away. messageSkipped is the wire flag itself, so this is the backend's own
@@ -3944,6 +3957,51 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         // client's input keeps being forwarded into a world it is already being moved out of.
         if (backend.isConnected()) {
             backend.disconnect("Failing the player over after a kick");
+        }
+        return true;
+    }
+
+    /** How long after a backend takes over a player its kick is treated as a refused join. */
+    private static final long KICK_RELAY_WINDOW_MILLIS = Long.getLong("proxy.kickRelayWindowMillis", 3_000L);
+
+    /**
+     * A backend that kicks a player straight after accepting them - a ban, a whitelist, an invalid
+     * skin - has refused the join. Forwarding that kick ends the player's whole proxy session, so
+     * instead the reason goes to their chat and they are moved on: to the next join candidate before
+     * a world exists, to a fallback after it.
+     *
+     * @return true when the kick has been taken over and must not be forwarded
+     */
+    private boolean relayEarlyKick(BedrockPacket packet) {
+        if (!(packet instanceof DisconnectPacket disconnect)
+                || disconnect.isMessageSkipped()
+                || disconnect.getKickMessage() == null
+                || disconnect.getKickMessage().isBlank()
+                || isShutdownReason(disconnect.getReason())
+                || failover.isShutdownKickMessage(disconnect.getKickMessage())) {
+            return false;
+        }
+        boolean inWorld = connection.hasClientJoinedWorld();
+        if (inWorld && !connection.isWithinBackendAttempt(KICK_RELAY_WINDOW_MILLIS)) {
+            return false;
+        }
+        String text = RefusalText.of(disconnect);
+        boolean handled;
+        if (!inWorld) {
+            connection.rememberBackendRefusal(text);
+            handled = joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, text);
+        } else {
+            handled = failover.beginKickRelay(connection, backendName, text);
+        }
+        if (!handled) {
+            return false;
+        }
+        System.out.printf("Backend %s refused %s right after joining (%s); relayed to chat instead of kicking.%n",
+                backendName, connection.clientLogin().authData().displayName(), text);
+        kickIntercepted = true;
+        backend.setDisconnectClientOnClose(false);
+        if (backend.isConnected()) {
+            backend.disconnect("Relayed a kick to chat");
         }
         return true;
     }
