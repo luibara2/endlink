@@ -371,22 +371,6 @@ public final class ProxyConnection {
     }
 
     /** Whether a dialled backend still belongs to this live client connection. */
-    private final java.util.Map<Integer, InventorySnapshot> lastInventoryContent = new java.util.HashMap<>();
-
-    private record InventorySnapshot(java.util.List<org.cloudburstmc.protocol.bedrock.data.inventory.ItemData> items, long atMillis) {
-    }
-
-    public synchronized boolean isRepeatedInventoryContent(org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket packet) {
-        long now = System.currentTimeMillis();
-        InventorySnapshot previous = lastInventoryContent.get(packet.getContainerId());
-        if (previous != null && now - previous.atMillis() < 250 && previous.items().equals(packet.getContents())) {
-            return true;
-        }
-        lastInventoryContent.put(packet.getContainerId(),
-                new InventorySnapshot(new java.util.ArrayList<>(packet.getContents()), now));
-        return false;
-    }
-
     public synchronized boolean isTrackedBackend(BackendSession backend) {
         return backend != null
                 && (client == null || client.isConnected())
