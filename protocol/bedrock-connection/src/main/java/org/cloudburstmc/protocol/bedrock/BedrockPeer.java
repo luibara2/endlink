@@ -51,6 +51,7 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
     protected final Int2ObjectMap<BedrockSession> sessions = new Int2ObjectOpenHashMap<>();
     protected final Queue<BedrockPacketWrapper> packetQueue = PlatformDependent.newMpscQueue();
     private final java.util.concurrent.atomic.AtomicInteger queuedPackets = new java.util.concurrent.atomic.AtomicInteger();
+    private volatile boolean backlogClosed;
     private volatile long lastEmptyNanos = System.nanoTime();
     private static final long MAX_BACKLOG_NANOS = Long.getLong("bedrock.maxBacklogMillis", 10000L) * 1_000_000L;
     private static final int MAX_QUEUED_PACKETS = Integer.getInteger("bedrock.maxQueuedPackets", 8000);
@@ -122,8 +123,13 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
 
     public void sendPacket(int senderClientId, int targetClientId, BedrockPacket packet) {
         int waiting = this.queuedPackets.incrementAndGet();
+        if (this.backlogClosed) {
+            this.queuedPackets.decrementAndGet();
+            return;
+        }
         if (waiting > MAX_QUEUED_PACKETS || (waiting > 50 && System.nanoTime() - this.lastEmptyNanos > MAX_BACKLOG_NANOS)) {
             this.queuedPackets.decrementAndGet();
+            this.backlogClosed = true;
             log.warn("Closing {}: {} packets are waiting to be sent to it and it is not keeping up", getSocketAddress(), waiting);
             this.channel.close();
             return;
