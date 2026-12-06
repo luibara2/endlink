@@ -42,7 +42,17 @@ final class JoinFailover {
         }
 
         BackendConfig next = connection.nextJoinCandidate();
-        String refusal = connection.takeBackendRefusal();
+        ProxyConnection.Refusal refused = connection.takeBackendRefusal();
+        String refusal = refused == null ? null : refused.text();
+        if (refused != null && !refused.retryable() && connection.isDefaultEntry(failedBackendName)) {
+            // Banned or turned away by the server they entered through by default: that is the
+            // answer, so it ends the session rather than moving them somewhere else.
+            connection.endJoinSequence();
+            System.out.printf("%s was refused by %s, their default entry server (%s); disconnecting.%n",
+                    connection.clientLogin().authData().displayName(), failedBackendName, refusal);
+            connection.clientSession().disconnect(refusal);
+            return true;
+        }
         if (next != null && refusal != null) {
             connection.queueNotice("Could not join " + failedBackendName + ": " + refusal);
         }

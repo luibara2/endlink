@@ -386,11 +386,13 @@ public final class BackendConnector {
                     connection.clientLogin().authData().displayName(),
                     pending.name()
             );
+            connection.markEntryRoute(pending.name(), false);
             return pending;
         }
 
         ForcedHostsConfig forcedHosts = policy.forcedHosts();
         if (forcedHosts.isEmpty()) {
+            connection.markEntryRoute(backendDirectory.defaultBackend().name(), true);
             return backendDirectory.defaultBackend();
         }
         String serverAddress = clientServerAddress(connection);
@@ -403,6 +405,7 @@ public final class BackendConnector {
                     connection.clientLogin().authData().displayName(),
                     serverAddress
             );
+            connection.markEntryRoute(backendDirectory.defaultBackend().name(), true);
             return backendDirectory.defaultBackend();
         }
         System.out.printf(
@@ -411,6 +414,7 @@ public final class BackendConnector {
                 forced.name(),
                 serverAddress
         );
+        connection.markEntryRoute(forced.name(), false);
         return forced;
     }
 

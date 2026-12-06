@@ -88,11 +88,11 @@ public final class BackendSwitcher {
                     switched = true;
                     return;
                 }
-                String refusal = connection.takeBackendRefusal();
-                if (refusal != null) {
+                ProxyConnection.Refusal refusal = connection.takeBackendRefusal();
+                if (refusal != null && !refusal.retryable()) {
                     System.out.printf("Backend %s refused %s: %s.%n", backend.name(),
-                            connection.clientLogin().authData().displayName(), refusal);
-                    sendMessage(connection, String.format("Could not join %s: %s", backend.name(), refusal));
+                            connection.clientLogin().authData().displayName(), refusal.text());
+                    sendMessage(connection, String.format("Could not join %s: %s", backend.name(), refusal.text()));
                     return;
                 }
                 // Include the pause in the check, so we never sleep only to give up on waking.

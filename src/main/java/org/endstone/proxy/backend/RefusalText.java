@@ -45,6 +45,11 @@ final class RefusalText {
                 .replace('_', ' ') + ").";
     }
 
+    static boolean isShutdown(DisconnectPacket packet) {
+        return packet.getReason() == org.cloudburstmc.protocol.bedrock.data.DisconnectFailReason.SHUTDOWN
+                || org.endstone.proxy.config.ShutdownKickMessages.defaults().matches(packet.getKickMessage());
+    }
+
     static String of(PlayStatusPacket.Status status) {
         String name = String.valueOf(status);
         return switch (name) {

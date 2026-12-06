@@ -578,6 +578,7 @@ public final class ProxyConnection {
      * caller, not a slow one.</p>
      */
     public synchronized SwitchStart beginBackendSwitch(String backendName) {
+        entryActive = false;
         if (backendSwitchInProgress) {
             long heldForMillis = System.currentTimeMillis() - backendSwitchStartedAtMillis;
             if (heldForMillis < SWITCH_LOCK_MAX_MILLIS) {
@@ -627,6 +628,7 @@ public final class ProxyConnection {
      * as one episode and capped.</p>
      */
     public synchronized FailoverStart beginFailover() {
+        entryActive = false;
         if (failoverInProgress) {
             return FailoverStart.ALREADY_RUNNING;
         }
@@ -793,17 +795,50 @@ public final class ProxyConnection {
         thread.start();
     }
 
+    /**
+     * What a backend said when it turned this player away.
+     *
+     * @param retryable true when it only says the backend is not ready (restarting, shutting down), so
+     *                  trying again later may work; false for a decision about the player, like a ban
+     */
+    public record Refusal(String text, boolean retryable) {
+    }
+
+    private boolean lastRefusalRetryable;
+    private String routedBackendName = "";
+    private boolean routedByDefault;
+    private boolean entryActive;
+
     /** What the last backend that refused this player said, or null. Cleared when read. */
-    public synchronized String takeBackendRefusal() {
-        String refusal = lastBackendRefusal;
+    public synchronized Refusal takeBackendRefusal() {
+        if (lastBackendRefusal == null) {
+            return null;
+        }
+        Refusal refusal = new Refusal(lastBackendRefusal, lastRefusalRetryable);
         lastBackendRefusal = null;
         return refusal;
     }
 
-    public synchronized void rememberBackendRefusal(String refusal) {
+    public synchronized void rememberBackendRefusal(String refusal, boolean retryable) {
         if (refusal != null && !refusal.isBlank()) {
             lastBackendRefusal = refusal;
+            lastRefusalRetryable = retryable;
         }
+    }
+
+    /**
+     * Records where the player was first sent and why. Only a player sent by the default route, not
+     * by a forced host or a reconnect, is kicked off the proxy when that backend bans them.
+     */
+    public synchronized void markEntryRoute(String backendName, boolean byDefault) {
+        routedBackendName = backendName == null ? "" : backendName;
+        routedByDefault = byDefault;
+        entryActive = true;
+    }
+
+    /** Whether this backend is the one the player entered the proxy through by the default route. */
+    public synchronized boolean isDefaultEntry(String backendName) {
+        return entryActive && routedByDefault && routedBackendName.equalsIgnoreCase(String.valueOf(backendName));
     }
 
     public synchronized void markBackendAttemptStarted() {

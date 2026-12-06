@@ -610,7 +610,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         }
         if (packet instanceof DisconnectPacket pendingKick && backend == connection.pendingBackend()) {
             String text = RefusalText.of(pendingKick);
-            connection.rememberBackendRefusal(text);
+            connection.rememberBackendRefusal(text, RefusalText.isShutdown(pendingKick));
             System.out.printf("Backend %s refused %s during a switch: %s.%n",
                     backendName, connection.clientLogin().authData().displayName(), text);
             return PacketSignal.HANDLED;
@@ -3985,10 +3985,14 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (inWorld && !connection.isWithinBackendAttempt(KICK_RELAY_WINDOW_MILLIS)) {
             return false;
         }
+        if (inWorld && connection.isDefaultEntry(backendName)) {
+            // Banned from the server they entered the proxy through by default: the kick is the answer.
+            return false;
+        }
         String text = RefusalText.of(disconnect);
         boolean handled;
         if (!inWorld) {
-            connection.rememberBackendRefusal(text);
+            connection.rememberBackendRefusal(text, false);
             handled = joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, text);
         } else {
             handled = failover.beginKickRelay(connection, backendName, text);
