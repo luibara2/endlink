@@ -24,7 +24,7 @@ record ReconnectAddress(String host, int port) {
         if (raw == null) {
             return null;
         }
-        String value = raw.trim();
+        String value = org.endstone.proxy.config.ServerAddressClaim.clean(raw);
         if (value.isEmpty()) {
             return null;
         }

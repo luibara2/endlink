@@ -292,4 +292,59 @@ class ProxyConfigTest {
         assertEquals(PacketCompressionAlgorithm.NONE, config.compressionAlgorithm());
         assertEquals(128, config.compressionThreshold());
     }
+
+    private static Properties networkProperties(String backendName) {
+        Properties properties = new Properties();
+        properties.setProperty("backend.name", backendName);
+        properties.setProperty("backend.host", "10.10.0.5");
+        properties.setProperty("backend.port", "19132");
+        properties.setProperty("backends", "hub,skygen,afk,tntrun,survival");
+        for (String name : new String[]{"hub", "skygen", "afk", "tntrun", "survival"}) {
+            properties.setProperty("backend." + name + ".host", "10.10.0.4");
+            properties.setProperty("backend." + name + ".port", "19141");
+        }
+        return properties;
+    }
+
+    @Test
+    void aBackendNameOutsideTheBackendsListDoesNotBecomeTheDefault() {
+        ProxyConfig config = ProxyConfig.from(networkProperties("test1"), Path.of("."));
+
+        assertEquals("hub", config.backend().name(),
+                "a leftover backend.name that is not in 'backends' must not receive every joining player");
+        assertEquals("hub", config.hubBackendName());
+        assertTrue(config.backends().containsKey("test1"), "it stays reachable by name");
+    }
+
+    @Test
+    void aBackendNameInsideTheListStillLeads() {
+        Properties properties = networkProperties("skygen");
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        assertEquals("skygen", config.backend().name());
+        assertEquals("skygen", config.hubBackendName());
+    }
+
+    @Test
+    void anExplicitJoinTryDecidesWhereAPlayerStarts() {
+        Properties properties = networkProperties("hub");
+        properties.setProperty("join.try", "survival,hub");
+
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        assertEquals("survival", config.backend().name(),
+                "join.try is the join order, so its first backend is where players start");
+        assertEquals("hub", config.hubBackendName(), "the hub for /hub is a separate setting");
+    }
+
+    @Test
+    void anExplicitHubBackendIsKeptWhenBackendNameIsAPlaceholder() {
+        Properties properties = networkProperties("test1");
+        properties.setProperty("hubBackend", "survival");
+
+        ProxyConfig config = ProxyConfig.from(properties, Path.of("."));
+
+        assertEquals("survival", config.backend().name());
+        assertEquals("survival", config.hubBackendName());
+    }
 }

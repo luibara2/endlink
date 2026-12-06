@@ -81,7 +81,7 @@ public record ForcedHostsConfig(Map<String, String> byHostname) {
         if (serverAddress == null) {
             return "";
         }
-        String address = serverAddress.trim();
+        String address = ServerAddressClaim.clean(serverAddress);
         if (address.startsWith("[")) {
             int end = address.indexOf(']');
             return end < 0 ? address : address.substring(0, end + 1);

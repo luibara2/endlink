@@ -382,6 +382,11 @@ public final class BackendConnector {
                 .flatMap(backendDirectory::find)
                 .orElse(null);
         if (forced == null) {
+            System.out.printf(
+                    "No forced host matches the address %s claimed ('%s'); using the default backend.%n",
+                    connection.clientLogin().authData().displayName(),
+                    serverAddress
+            );
             return backendDirectory.defaultBackend();
         }
         System.out.printf(

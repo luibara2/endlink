@@ -183,7 +183,14 @@ public record ProxyConfig(
                 backendTransportFor(properties, backendName)
         );
         Map<String, BackendConfig> backends = backendConfigs(properties, defaultBackend);
-        String hubBackendName = properties.getProperty("hubBackend", backendName);
+        String listedFirst = firstListedBackend(properties);
+        boolean placeholderDefault = listedFirst != null && !isListed(properties, backendName);
+        String hubBackendName = ConfigValues.stripInlineComment(properties.getProperty(
+                "hubBackend", placeholderDefault ? listedFirst : backendName)).trim();
+        String entryName = entryBackendName(properties, backends, backendName, hubBackendName, placeholderDefault);
+        if (!normalize(entryName).equals(normalize(defaultBackend.name()))) {
+            defaultBackend = backends.get(normalize(entryName));
+        }
         CanonicalProtocol backendProtocol = CanonicalProtocol.fromConfig(properties.getProperty("backend.protocol", "auto"));
         boolean backendVerificationEnabled = booleanProperty(properties, "backendVerification.enabled", true);
         String backendVerificationHost = properties.getProperty("backendVerification.host", "127.0.0.1");
@@ -394,6 +401,47 @@ public record ProxyConfig(
             return fallback;
         }
         return Boolean.parseBoolean(value.trim());
+    }
+
+    private static String firstListedBackend(Properties properties) {
+        String names = properties.getProperty("backends");
+        if (names == null) {
+            return null;
+        }
+        return Arrays.stream(names.split(","))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static boolean isListed(Properties properties, String name) {
+        String names = properties.getProperty("backends");
+        if (names == null || names.isBlank()) {
+            return true;
+        }
+        return Arrays.stream(names.split(","))
+                .anyMatch(value -> normalize(value).equals(normalize(name)));
+    }
+
+    private static String entryBackendName(
+            Properties properties,
+            Map<String, BackendConfig> backends,
+            String backendName,
+            String hubBackendName,
+            boolean placeholderDefault
+    ) {
+        if (properties.containsKey("join.try")) {
+            for (String name : ConfigValues.commaList(properties.getProperty("join.try"), "join.try")) {
+                if (backends.containsKey(normalize(name))) {
+                    return name;
+                }
+            }
+        }
+        if (placeholderDefault && backends.containsKey(normalize(hubBackendName))) {
+            return hubBackendName;
+        }
+        return backendName;
     }
 
     private static Map<String, BackendConfig> backendConfigs(Properties properties, BackendConfig defaultBackend) {

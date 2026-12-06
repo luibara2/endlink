@@ -96,4 +96,15 @@ class ForcedHostsConfigTest {
 
         assertEquals("survival", hosts.backendFor("play.example.com").orElseThrow());
     }
+
+    @Test
+    void matchesTheAddressFormsNetherNetClientsSend() {
+        ForcedHostsConfig hosts = new ForcedHostsConfig(java.util.Map.of("skygen.luibara2.network", "skygen"));
+
+        assertEquals("skygen", hosts.backendFor("https://skygen.luibara2.network:19132:19132").orElseThrow());
+        assertEquals("skygen", hosts.backendFor("http://skygen.luibara2.network:19132:19132").orElseThrow());
+        assertEquals("skygen", hosts.backendFor("https://SKYGEN.luibara2.network/").orElseThrow());
+        assertEquals("skygen", hosts.backendFor("skygen.luibara2.network:19132:19132").orElseThrow());
+        assertTrue(hosts.backendFor(":0").isEmpty());
+    }
 }
