@@ -475,7 +475,16 @@ public final class BedrockProxyListener {
     ) {
         ServerBootstrap bootstrap = new ServerBootstrap();
         if (trusted == null) {
-            bootstrap.option(RakChannelOption.RAK_HANDLE_PING, true).handler(new RakPingResponder());
+            bootstrap.option(RakChannelOption.RAK_HANDLE_PING, true).handler(new io.netty.channel.ChannelInitializer<io.netty.channel.Channel>() {
+                @Override
+                protected void initChannel(io.netty.channel.Channel serverChannel) {
+                    serverChannel.pipeline().addAfter(
+                            org.cloudburstmc.netty.handler.codec.raknet.server.RakServerOfflineHandler.NAME,
+                            "endlink-ping-responder",
+                            new RakPingResponder()
+                    );
+                }
+            });
         }
         return bootstrap
                 .group(eventLoopGroup)

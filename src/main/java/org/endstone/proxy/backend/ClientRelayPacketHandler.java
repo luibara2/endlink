@@ -65,6 +65,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
     private static final int INITIAL_CROSS_PROTOCOL_BACKEND_CHUNK_RADIUS = 8;
 
     private final ProxyConnection connection;
+    private final java.util.Set<Class<?>> loggedDrops = new java.util.HashSet<>();
     private final ProxyCommandInterceptor commandInterceptor;
     private final BackendCommandRouter commandRouter;
     private PacedResourcePackSender proxyPackSender;
@@ -155,7 +156,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         }
 
         if (isCrossProtocol() && shouldDropCrossProtocolServerbound(packet)) {
-            System.out.printf(
+            if (loggedDrops.add(packet.getClass())) System.out.printf(
                     "Dropping serverbound cross-protocol packet from %s for backend protocol %d: %s.%n",
                     connection.clientSession().getSocketAddress(),
                     connection.sessionProfile().backendCodec().getProtocolVersion(),
