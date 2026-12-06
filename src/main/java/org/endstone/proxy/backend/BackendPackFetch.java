@@ -97,6 +97,11 @@ final class BackendPackFetch {
                         packId, backendName, entry.getPackSize(), BackendPackCache.MAX_PACK_CONTENT_BYTES);
                 continue;
             }
+            org.endstone.proxy.resource.ProxyResourcePackEntry known = cache.knownPack(packId);
+            System.out.printf("Resource pack %s v%s from backend %s advertises %d bytes; cached: %s.%n", packId,
+                    entry.getPackVersion(), backendName, entry.getPackSize(),
+                    known == null ? "none" : "v" + known.versionString() + " content=" + known.contentSize()
+                            + " zip=" + known.data().length);
             fetch.wanted.put(packId, new Wanted(packId, entry.getPackVersion()));
             requestIds.add(packId + "_" + entry.getPackVersion());
         }

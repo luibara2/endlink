@@ -68,6 +68,10 @@ public final class BackendPackCache {
                 && ProxyResourcePackRegistry.compareVersions(existing.version(), version) >= 0;
     }
 
+    public ProxyResourcePackEntry knownPack(UUID packId) {
+        return registry == null || packId == null ? null : registry.findByUuid(packId);
+    }
+
     /**
      * True when the copy the proxy holds is the one the backend is serving right now.
      *
@@ -101,7 +105,7 @@ public final class BackendPackCache {
         if (advertisedHash != null && advertisedHash.length > 0) {
             return java.util.Arrays.equals(advertisedHash, existing.hash());
         }
-        return advertisedSize <= 0 || advertisedSize == existing.contentSize();
+        return advertisedSize <= 0 || advertisedSize == existing.contentSize() || advertisedSize == existing.data().length;
     }
 
     /**
