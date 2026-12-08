@@ -708,7 +708,7 @@ public final class BackendConnector {
     private void configureTransport(Bootstrap bootstrap, BackendTransport transport, ProxyConnection connection) {
         if (transport == BackendTransport.NETHERNET) {
             var authData = connection.clientLogin().authData();
-            OperatorIdentity identity = netherNetDialer.identityFor(authData.xuid(), authData.displayName());
+            OperatorIdentity identity = netherNetDialer.identityFor(connection.keyPair(), authData.xuid(), authData.displayName());
             bootstrap.channelFactory(netherNetDialer.channelFactory())
                     .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS,
                             (int) Math.min(Integer.MAX_VALUE, switchConfig.connectTimeoutMillis()))

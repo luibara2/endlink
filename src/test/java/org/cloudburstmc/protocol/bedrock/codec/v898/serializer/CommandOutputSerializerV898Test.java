@@ -56,7 +56,7 @@ class CommandOutputSerializerV898Test {
         ));
         packet.setType(CommandOutputType.ALL_OUTPUT);
         packet.setSuccessCount(1);
-        packet.getMessages().add(new CommandOutputMessage(false, "commands.gamemode.success.self", new String[]{"creative"}));
+        packet.getMessages().add(new CommandOutputMessage(false, "commands.gamemode.success.self", new String[]{"creative"}, null));
 
         BedrockCodecHelper helper = Bedrock_v898.CODEC.createHelper();
         ByteBuf buffer = Unpooled.buffer();

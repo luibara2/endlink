@@ -1,6 +1,9 @@
 package org.endstone.proxy.protocol;
 
 import org.cloudburstmc.protocol.bedrock.data.definitions.DimensionDefinition;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ContainerId;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.packet.InventoryContentPacket;
 import org.cloudburstmc.protocol.bedrock.data.sound.SoundData;
 import org.cloudburstmc.protocol.bedrock.packet.AvailableCommandsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
@@ -9,6 +12,7 @@ import org.cloudburstmc.protocol.bedrock.packet.DimensionDataPacket;
 import org.endstone.proxy.protocol.block.BlockStateTranslation;
 import org.endstone.proxy.protocol.block.BlockStateUpgrade;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 
@@ -53,6 +57,8 @@ public final class ModernClientTo2193Translator implements PacketTranslator {
     public static final ModernClientTo2193Translator INSTANCE = new ModernClientTo2193Translator();
 
     static final int DEFAULT_CLOUD_HEIGHT = 128;
+    private static final int OLD_UI_SLOTS = 54;
+    private static final int NEW_UI_SLOTS = 57;
 
     private static final BlockStateTranslation BLOCKS =
             new BlockStateTranslation(BlockStateUpgrade.load("/blockstate/2193-to-2225.json"));
@@ -74,6 +80,15 @@ public final class ModernClientTo2193Translator implements PacketTranslator {
     public BedrockPacket translateClientbound(BedrockPacket packet, TranslationContext context) {
         if (packet instanceof ClientboundUpdateSoundDataPacket sound) {
             return singleSoundEvent(sound);
+        }
+        if (packet instanceof InventoryContentPacket inventory
+                && inventory.getContainerId() == ContainerId.UI
+                && inventory.getContents().size() == OLD_UI_SLOTS) {
+            List<ItemData> slots = new ArrayList<>(inventory.getContents());
+            while (slots.size() < NEW_UI_SLOTS) {
+                slots.add(ItemData.AIR);
+            }
+            inventory.setContents(slots);
         }
         if (packet instanceof DimensionDataPacket dimensions) {
             dimensions.getDefinitions().replaceAll(ModernClientTo2193Translator::withClouds);

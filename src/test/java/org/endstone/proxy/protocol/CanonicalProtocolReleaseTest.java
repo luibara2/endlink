@@ -64,7 +64,7 @@ class CanonicalProtocolReleaseTest {
 
     @Test
     void stillRefusesAReleaseNoCodecSpeaks() {
-        assertThrows(IllegalArgumentException.class, () -> CanonicalProtocol.fromConfig("1.26.70"));
+        assertThrows(IllegalArgumentException.class, () -> CanonicalProtocol.fromConfig("1.26.80"));
         assertThrows(IllegalArgumentException.class, () -> CanonicalProtocol.fromConfig("nonsense"));
     }
 
@@ -162,10 +162,10 @@ class CanonicalProtocolReleaseTest {
 
     @Test
     void theProxyAdvertisesTheNewestRelease() {
-        // newest() is what the server list shows and what a client is matched against, so a 2225
+        // newest() is what the server list shows and what a client is matched against, so a 2259
         // client is only reachable if this moved with the new codec.
-        assertEquals(CanonicalProtocol.V1_26_60, CanonicalProtocol.newest());
-        assertEquals(2225, CanonicalProtocol.newest().protocolVersion());
+        assertEquals(CanonicalProtocol.V1_26_70, CanonicalProtocol.newest());
+        assertEquals(2259, CanonicalProtocol.newest().protocolVersion());
     }
 
     @Test

@@ -1183,7 +1183,11 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                  "ServerboundMatchmakingCancelPacket",
                  "ServerboundCursorItemDragPacket",
                  "ServerboundRegisterAudioContentPacket",
-                 "SetPassengerOfBlockPacket" -> true;
+                 "SetPassengerOfBlockPacket",
+                 "ChatPacket",
+                 "ServerboundRequestOnlineMusicPlaybackPacket",
+                 "PlayerToggleArmorVisibilityRequestPacket",
+                 "VirtualContainerClosePacket" -> true;
             default -> false;
         };
     }

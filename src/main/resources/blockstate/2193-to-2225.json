@@ -1,7 +1,7 @@
 {
   "fromProtocol": 2193,
   "toProtocol": 2225,
-  "source": "Mojang/bedrock-samples metadata/vanilladata_modules/mojang-blocks.json, v1.26.50.4 -> v1.26.60.30-preview (protocol 2225, the number 1.26.60.6 shipped with)",
+  "source": "CloudburstMC/Data block_palette.nbt 26.50 -> 26.60, matching Mojang/bedrock-samples v1.26.60.5 (protocol 2225)",
   "groups": [
     {
       "blocks": [
@@ -143,45 +143,6 @@
     },
     {
       "blocks": [
-        "minecraft:powered_repeater",
-        "minecraft:unpowered_repeater"
-      ],
-      "oldStates": [
-        {
-          "name": "minecraft:cardinal_direction",
-          "type": "string",
-          "values": [
-            "south",
-            "west",
-            "north",
-            "east"
-          ]
-        },
-        {
-          "name": "repeater_delay",
-          "type": "int",
-          "values": [
-            0,
-            1,
-            2,
-            3
-          ]
-        }
-      ],
-      "added": [
-        {
-          "name": "locked",
-          "type": "bool",
-          "values": [
-            false,
-            true
-          ],
-          "default": false
-        }
-      ]
-    },
-    {
-      "blocks": [
         "minecraft:redstone_wire"
       ],
       "oldStates": [
@@ -248,46 +209,6 @@
             "up"
           ],
           "default": "none"
-        }
-      ]
-    },
-    {
-      "blocks": [
-        "minecraft:scaffolding"
-      ],
-      "oldStates": [
-        {
-          "name": "stability",
-          "type": "int",
-          "values": [
-            0,
-            1,
-            2,
-            3,
-            4,
-            5,
-            6,
-            7
-          ]
-        },
-        {
-          "name": "stability_check",
-          "type": "bool",
-          "values": [
-            false,
-            true
-          ]
-        }
-      ],
-      "added": [
-        {
-          "name": "bottom",
-          "type": "bool",
-          "values": [
-            false,
-            true
-          ],
-          "default": false
         }
       ]
     }

@@ -211,14 +211,13 @@ class CrossProtocol2225Test {
     }
 
     /**
-     * Six blocks, every old state of each. Counted from Mojang's metadata: chorus plant 1, fire 16,
-     * the two repeaters 16 each, redstone wire 16, scaffolding 16.
+     * Three blocks, every old state of each: chorus plant 1, fire 16, redstone wire 16.
      */
     @Test
-    void theTableCoversEveryOldStateOfTheSixBlocks() {
+    void theTableCoversEveryOldStateOfTheThreeBlocks() {
         BlockStateUpgrade upgrade = ModernClientTo2193Translator.blocks().upgrade();
-        assertEquals(1 + 16 + 32 + 16 + 16, upgrade.upgradeCount());
-        assertEquals(64 + 16 * 32 + 32 * 2 + 16 * 81 + 16 * 2, upgrade.downgradeCount());
+        assertEquals(1 + 16 + 16, upgrade.upgradeCount());
+        assertEquals(64 + 16 * 32 + 16 * 81, upgrade.downgradeCount());
     }
 
     private static int actionTypeByte(BedrockCodec codec, ItemStackRequestAction action) {

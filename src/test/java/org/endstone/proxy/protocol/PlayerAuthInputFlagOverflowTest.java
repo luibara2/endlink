@@ -43,7 +43,7 @@ class PlayerAuthInputFlagOverflowTest {
     void highFlagsAreDroppedRatherThanWrappingOntoAscendAndDescend() {
         PlayerAuthInputPacket packet = movementInput();
         packet.getInputData().add(PlayerAuthInputData.SNEAK_CURRENT_RAW); // ordinal 64 -> would be ASCEND
-        packet.getInputData().add(PlayerAuthInputData.INTERNAL_UPDATE);   // ordinal 65 -> would be DESCEND
+        packet.getInputData().add(PlayerAuthInputData.SWAP_OFFHAND);   // ordinal 65 -> would be DESCEND
 
         PlayerAuthInputPacket relayed = hop(packet);
 
@@ -100,7 +100,7 @@ class PlayerAuthInputFlagOverflowTest {
     void theBackendGetsEveryFlagItsBitsetDefinesAndNoneItDoesNot() {
         PlayerAuthInputPacket packet = movementInput();
         packet.getInputData().add(PlayerAuthInputData.SNEAK_CURRENT_RAW); // ordinal 64 — within bitset<65>
-        packet.getInputData().add(PlayerAuthInputData.INTERNAL_UPDATE);   // ordinal 65 — 1.26.40 only
+        packet.getInputData().add(PlayerAuthInputData.SWAP_OFFHAND);   // ordinal 65 — 1.26.40 only
 
         PlayerAuthInputPacket relayed = hop(packet);
 
@@ -108,7 +108,7 @@ class PlayerAuthInputFlagOverflowTest {
                 "ordinal 64 is inside the bitset<65> a 1.26.30 backend reads, so withholding it hides "
                         + "the player's raw sneak state — which drives collision height and speed, the "
                         + "things a server-authoritative client reconciles against");
-        assertFalse(relayed.getInputData().contains(PlayerAuthInputData.INTERNAL_UPDATE),
+        assertFalse(relayed.getInputData().contains(PlayerAuthInputData.SWAP_OFFHAND),
                 "ordinal 65 does not exist before 1.26.40; sending it makes the bitset 66 bits wide "
                         + "and the backend rejects the packet outright");
     }

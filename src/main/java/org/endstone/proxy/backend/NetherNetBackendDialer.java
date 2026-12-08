@@ -11,6 +11,7 @@ import org.jose4j.lang.JoseException;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.security.KeyPair;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -21,7 +22,6 @@ public class NetherNetBackendDialer {
     static final long PROBE_TIMEOUT_MILLIS = 3_000;
 
     private final HttpSignalingSettings settings;
-    private volatile OperatorIdentity identity;
 
     public NetherNetBackendDialer() {
         this(HttpSignalingSettings.DEFAULT);
@@ -35,9 +35,9 @@ public class NetherNetBackendDialer {
         return NetherNetChannelFactory.client(() -> new NetherNetHTTPClientSignaling(settings));
     }
 
-    public OperatorIdentity identityFor(String xuid, String displayName) {
+    public OperatorIdentity identityFor(KeyPair loginKey, String xuid, String displayName) {
         try {
-            return operatorIdentity().forPlayer(xuid == null ? "" : xuid, displayName == null ? "" : displayName);
+            return new OperatorIdentity(loginKey.getPrivate(), loginKey.getPublic(), null, IDENTITY_DOMAIN).forPlayer(xuid == null ? "" : xuid, displayName == null ? "" : displayName);
         } catch (JoseException exception) {
             throw new IllegalStateException("Unable to sign the NetherNet offer for " + displayName, exception);
         }
@@ -65,19 +65,6 @@ public class NetherNetBackendDialer {
             return true;
         } catch (IOException exception) {
             return false;
-        }
-    }
-
-    private OperatorIdentity operatorIdentity() throws JoseException {
-        OperatorIdentity current = identity;
-        if (current != null) {
-            return current;
-        }
-        synchronized (this) {
-            if (identity == null) {
-                identity = OperatorIdentity.generate(IDENTITY_DOMAIN);
-            }
-            return identity;
         }
     }
 }

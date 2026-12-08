@@ -73,7 +73,9 @@ public final class ProtocolRegistry {
                 .codec(CanonicalProtocol.V1_26_45)
                 .codec(CanonicalProtocol.V1_26_50)
                 .codec(CanonicalProtocol.V1_26_60)
+                .codec(CanonicalProtocol.V1_26_70)
                 // Directed adjacent translators (newer -> older). Longer gaps are auto-chained.
+                .edge(CanonicalProtocol.V1_26_70, CanonicalProtocol.V1_26_60, ModernClientTo2225Translator.INSTANCE)
                 // 2225 -> 2193 is the 1.26.60 step: seven packets reshaped, eight added, and six
                 // vanilla blocks given new properties. See ModernClientTo2193Translator.
                 .edge(CanonicalProtocol.V1_26_60, CanonicalProtocol.V1_26_50, ModernClientTo2193Translator.INSTANCE)

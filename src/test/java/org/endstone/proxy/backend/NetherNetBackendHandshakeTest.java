@@ -30,6 +30,9 @@ import org.cloudburstmc.protocol.common.PacketSignal;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.spec.ECGenParameterSpec;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -99,7 +102,7 @@ class NetherNetBackendHandshakeTest {
                 .group(group)
                 .channelFactory(dialer.channelFactory())
                 .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS, 20_000)
-                .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, dialer.identityFor(XUID, NAME))
+                .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, dialer.identityFor(loginKey(), XUID, NAME))
                 .handler(new BedrockClientInitializer() {
                     @Override
                     protected void initSession(BedrockClientSession clientSession) {
@@ -153,7 +156,7 @@ class NetherNetBackendHandshakeTest {
                     .group(group)
                     .channelFactory(dialer.channelFactory())
                     .option(NetherChannelOption.NETHER_CLIENT_HANDSHAKE_TIMEOUT_MS, 20_000)
-                    .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, dialer.identityFor(XUID, NAME + attempt))
+                    .option(NetherChannelOption.NETHER_CLIENT_IDENTITY, dialer.identityFor(loginKey(), XUID, NAME + attempt))
                     .handler(new BedrockClientInitializer() {
                         @Override
                         protected void initSession(BedrockClientSession clientSession) {
@@ -173,14 +176,22 @@ class NetherNetBackendHandshakeTest {
     }
 
     @Test
-    void eachOfferNamesItsOwnPlayerUnderOneOperatorKey() throws Exception {
+    void eachOfferIsSignedWithThatPlayersLoginKey() throws Exception {
         NetherNetBackendDialer dialer = new NetherNetBackendDialer();
 
-        OperatorIdentity first = dialer.identityFor(XUID, NAME);
-        OperatorIdentity second = dialer.identityFor("2535000000000002", "Other");
+        KeyPair key = loginKey();
 
-        assertEquals(first.publicKey(), second.publicKey());
-        assertFalse(first == second);
+        OperatorIdentity first = dialer.identityFor(key, XUID, NAME);
+        OperatorIdentity second = dialer.identityFor(loginKey(), "2535000000000002", "Other");
+
+        assertEquals(key.getPublic(), first.publicKey());
+        assertFalse(first.publicKey().equals(second.publicKey()));
+    }
+
+    private static KeyPair loginKey() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
+        generator.initialize(new ECGenParameterSpec("secp384r1"));
+        return generator.generateKeyPair();
     }
 
     private InetSocketAddress serve() throws Exception {

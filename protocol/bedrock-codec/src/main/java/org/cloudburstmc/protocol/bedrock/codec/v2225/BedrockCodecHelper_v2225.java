@@ -62,7 +62,8 @@ public class BedrockCodecHelper_v2225 extends BedrockCodecHelper_v2192 {
                 readVector3f(buf),
                 buf.readFloatLE(),
                 buf.readFloatLE(),
-                PassengerOfBlockArguments.EmoteType.values()[buf.readUnsignedByte()]
+                PassengerOfBlockArguments.EmoteType.values()[buf.readUnsignedByte()],
+                0, null
         );
     }
 

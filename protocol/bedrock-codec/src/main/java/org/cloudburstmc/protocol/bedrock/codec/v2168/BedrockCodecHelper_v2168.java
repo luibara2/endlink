@@ -626,8 +626,8 @@ public class BedrockCodecHelper_v2168 extends BedrockCodecHelper_v975 {
     /**
      * BDS's own enum value for {@code type}, which is what the "Action type" byte below must carry.
      *
-     * <p>1.26.60 inserted {@code CraftReservedAction} at 18, ahead of the two deprecated craft
-     * actions, and {@link ItemStackRequestActionType#RESERVED} sits at that spot in the enum so that
+     * <p>1.26.60 inserted {@code ItemStackRequestCraftDiscPressAction} at 18, ahead of the two deprecated craft
+     * actions, and {@link ItemStackRequestActionType#CRAFT_DISC_PRESS} sits at that spot in the enum so that
      * 1.26.60's numbering is the plain ordinal. No earlier version has the member, so from it onward
      * their value is one less: {@code CraftNonImplemented} 18 and {@code CraftResults} 19, read from
      * Mojang's dumps for both releases. A wrong value is rejected at TERMINATING_CONNECTION, and
@@ -635,7 +635,7 @@ public class BedrockCodecHelper_v2168 extends BedrockCodecHelper_v975 {
      */
     protected int actionTypeValue(ItemStackRequestActionType type) {
         int ordinal = type.ordinal();
-        return ordinal > ItemStackRequestActionType.RESERVED.ordinal() ? ordinal - 1 : ordinal;
+        return ordinal > ItemStackRequestActionType.CRAFT_DISC_PRESS.ordinal() ? ordinal - 1 : ordinal;
     }
 
     @Override
@@ -737,9 +737,9 @@ public class BedrockCodecHelper_v2168 extends BedrockCodecHelper_v975 {
                 this.writeArray(byteBuf, ((CraftResultsDeprecatedAction) action).getResultItems(), this::writeItemStackRequestNetworkItemInstanceDescriptor);
                 byteBuf.writeByte(((CraftResultsDeprecatedAction) action).getTimesCrafted());
                 break;
-            case RESERVED:
-                writeString(byteBuf, ((CraftReservedAction) action).getReservedId());
-                byteBuf.writeByte(((CraftReservedAction) action).getNumCrafts());
+            case CRAFT_DISC_PRESS:
+                writeString(byteBuf, ((ItemStackRequestCraftDiscPressAction) action).getTrackSoundEventId());
+                byteBuf.writeByte(((ItemStackRequestCraftDiscPressAction) action).getNumCrafts());
                 break;
             default:
                 throw new IllegalArgumentException("got " + action.getType());
@@ -832,8 +832,8 @@ public class BedrockCodecHelper_v2168 extends BedrockCodecHelper_v975 {
                         this.readArray(byteBuf, new ItemData[0], this::readItemStackRequestNetworkItemInstanceDescriptor),
                         byteBuf.readUnsignedByte()
                 );
-            case RESERVED:
-                return new CraftReservedAction(
+            case CRAFT_DISC_PRESS:
+                return new ItemStackRequestCraftDiscPressAction(
                         readString(byteBuf),
                         byteBuf.readUnsignedByte()
                 );

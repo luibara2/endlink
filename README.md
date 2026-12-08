@@ -3,7 +3,7 @@
 [![Build](https://github.com/luibara2/endlink/actions/workflows/build.yml/badge.svg)](https://github.com/luibara2/endlink/actions/workflows/build.yml)
 [![Release](https://img.shields.io/github/v/release/luibara2/endlink?include_prereleases&sort=semver)](https://github.com/luibara2/endlink/releases)
 [![Licence](https://img.shields.io/github/license/luibara2/endlink)](LICENSE)
-[![Minecraft](https://img.shields.io/badge/Minecraft%20Bedrock-1.26.60-brightgreen)](https://github.com/luibara2/endlink#versions-run-the-latest-on-both-ends)
+[![Minecraft](https://img.shields.io/badge/Minecraft%20Bedrock-1.26.70-brightgreen)](https://github.com/luibara2/endlink#versions-run-the-latest-on-both-ends)
 
 A Velocity-style proxy for Minecraft: Bedrock. Players stay connected to the proxy while switching
 between backend servers, keeping their session, identity and permissions; the proxy owns
@@ -29,7 +29,11 @@ On first start it writes a fully documented `config.properties` and creates a `p
 > join, play, and switch between backends keeping their session, identity and permissions. That has
 > run a live server at around ten concurrent players.
 >
-> **New in v0.6.0: one Endlink, with the addon API.** The direct-frontend API that ViaEndlink is
+> **New in v0.8.0: Minecraft 1.26.70.** Endlink speaks protocol 2259 and translates down to older
+> backends. Played with a real 1.26.70 client against vanilla BDS 1.26.70 and 1.26.45, and on a live
+> network. See [1.26.70 clients on older backends](#12670-clients-on-older-backends).
+>
+> **In v0.6.0: one Endlink, with the addon API.** The direct-frontend API that ViaEndlink is
 > built on is now part of every release instead of a separate development line, so addons can be
 > written against the jar on the releases page. The plugin contract is versioned (`Endlink-Plugin-API-Version: 2`
 > in the manifest) and addons built against 0.4.1 keep loading. See [Addons](#addons). Bedrock
@@ -379,6 +383,14 @@ way through. Leave `backend.protocol=auto` and it resolves the pair on its own.
 
 This is the supported short-term gap, not a reason to stay on 1.26.44 — move the backends up when
 their server software does.
+
+### 1.26.70 clients on older backends
+
+Minecraft 1.26.70 renumbered the protocol to 2259. A 1.26.70 player reaches older backends with
+nothing to configure. Leave `backend.protocol=auto` and the proxy resolves the pair itself.
+
+**Known limit:** swapping to the offhand with a key is new in 1.26.70, so it does nothing on an older
+backend.
 
 ### 1.26.60 clients on older backends
 

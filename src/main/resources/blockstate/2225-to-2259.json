@@ -1,0 +1,86 @@
+{
+  "fromProtocol": 2225,
+  "toProtocol": 2259,
+  "source": "CloudburstMC/Data block_palette.nbt 26.60 -> 26.70 (protocol 2259)",
+  "groups": [
+    {
+      "blocks": [
+        "minecraft:powered_repeater",
+        "minecraft:unpowered_repeater"
+      ],
+      "oldStates": [
+        {
+          "name": "minecraft:cardinal_direction",
+          "type": "string",
+          "values": [
+            "south",
+            "west",
+            "north",
+            "east"
+          ]
+        },
+        {
+          "name": "repeater_delay",
+          "type": "int",
+          "values": [
+            0,
+            1,
+            2,
+            3
+          ]
+        }
+      ],
+      "added": [
+        {
+          "name": "locked",
+          "type": "bool",
+          "values": [
+            false,
+            true
+          ],
+          "default": false
+        }
+      ]
+    },
+    {
+      "blocks": [
+        "minecraft:scaffolding"
+      ],
+      "oldStates": [
+        {
+          "name": "stability",
+          "type": "int",
+          "values": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7
+          ]
+        },
+        {
+          "name": "stability_check",
+          "type": "bool",
+          "values": [
+            false,
+            true
+          ]
+        }
+      ],
+      "added": [
+        {
+          "name": "bottom",
+          "type": "bool",
+          "values": [
+            false,
+            true
+          ],
+          "default": false
+        }
+      ]
+    }
+  ]
+}

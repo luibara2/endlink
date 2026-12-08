@@ -10,6 +10,7 @@ import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
 import org.cloudburstmc.protocol.bedrock.codec.v2169.Bedrock_v2169;
 import org.cloudburstmc.protocol.bedrock.codec.v2193.Bedrock_v2193;
 import org.cloudburstmc.protocol.bedrock.codec.v2225.Bedrock_v2225;
+import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
 
 import java.util.Optional;
 
@@ -58,7 +59,8 @@ public enum CanonicalProtocol {
     // and the wiki's protocol table lists 26.66 at 2225. So the codec covers the whole line, and
     // a pinned backend.protocol=1.26.65 selects it instead of failing startup. Widen it the same
     // way as above when the line moves: read the dump, do not extrapolate the run of hotfixes.
-    V1_26_60(Bedrock_v2225.CODEC, "1.26.66");
+    V1_26_60(Bedrock_v2225.CODEC, "1.26.66"),
+    V1_26_70(Bedrock_v2259.CODEC);
 
     private final BedrockCodec codec;
 

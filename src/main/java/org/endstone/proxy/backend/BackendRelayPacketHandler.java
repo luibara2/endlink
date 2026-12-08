@@ -1,5 +1,7 @@
 package org.endstone.proxy.backend;
 
+import java.util.function.Supplier;
+import org.endstone.proxy.protocol.block.RepeaterLocks;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -905,16 +907,20 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         // is encoded and released on the way to the client, so a read afterwards finds nothing and
         // the seam is quietly never settled.
         List<PendingSeam> seamPieces = collectSeams(translated);
+        Supplier<List<RepeaterLocks.Correction>> repeaterCorrections = trackRepeaters(translated);
 
         boolean sent = sendTranslatedClientbound(translated, packet.getClass().getSimpleName(), traceSequence, false);
         if (sent) {
             settleSeams(seamPieces);
+            repeaterCorrections.get().forEach(correction -> sendBlockCorrection(correction.position().getX(),
+                    correction.position().getY(), correction.position().getZ(), correction.runtimeId()));
         }
         if (sent && translated instanceof StartGamePacket) {
             // A new world: every column remembered for the old one describes blocks the player can no
             // longer see, and keeping them would settle a seam against a chunk that is not there.
             stairSeams.reset();
             blockJoinSeams.reset();
+            repeaterLocks.reset();
             // From here on an unexpected backend loss can be turned into a switch rather than a kick.
             connection.markClientJoinedWorld();
         }
@@ -2939,6 +2945,50 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     }
 
     /** One settled block, as an ordinary update: this is not a translation of anything the backend sent. */
+    private Supplier<List<RepeaterLocks.Correction>> trackRepeaters(BedrockPacket translated) {
+        if (connection.sessionProfile().clientCodec().getProtocolVersion() < LOCKED_REPEATER_PROTOCOL
+                || connection.sessionProfile().backendCodec().getProtocolVersion() >= LOCKED_REPEATER_PROTOCOL) {
+            return List::of;
+        }
+        List<Supplier<List<RepeaterLocks.Correction>>> steps = new ArrayList<>();
+        if (translated instanceof ChangeDimensionPacket) {
+            repeaterLocks.reset();
+        } else if (translated instanceof LevelChunkPacket chunk && !chunk.isCachingEnabled()) {
+            int bottom = minimumSubChunkY(chunk.getDimension());
+            List<List<RepeaterLocks.Found>> pieces = RepeaterLocks.read(
+                    chunk.getData(), chunk.getSubChunksLength(), chunk.getChunkX(), bottom, chunk.getChunkZ());
+            for (int i = 0; i < pieces.size(); i++) {
+                Vector3i section = Vector3i.from(chunk.getChunkX(), bottom + i, chunk.getChunkZ());
+                List<RepeaterLocks.Found> found = pieces.get(i);
+                steps.add(() -> repeaterLocks.section(section, found));
+            }
+        } else if (translated instanceof SubChunkPacket packet && !packet.isCacheEnabled()
+                && packet.getCenterPosition() != null) {
+            for (SubChunkData subChunk : packet.getSubChunks()) {
+                if (subChunk.getData() == null || subChunk.getPosition() == null) {
+                    continue;
+                }
+                Vector3i section = packet.getCenterPosition().add(subChunk.getPosition());
+                List<List<RepeaterLocks.Found>> pieces = RepeaterLocks.read(
+                        subChunk.getData(), 1, section.getX(), section.getY(), section.getZ());
+                if (!pieces.isEmpty()) {
+                    steps.add(() -> repeaterLocks.section(section, pieces.get(0)));
+                }
+            }
+        } else if (translated instanceof UpdateBlockPacket update && update.getDataLayer() == 0) {
+            Vector3i position = update.getBlockPosition();
+            int runtimeId = update.getDefinition().getRuntimeId();
+            steps.add(() -> repeaterLocks.block(position, runtimeId));
+        } else if (translated instanceof UpdateSubChunkBlocksPacket update) {
+            update.getStandardBlocks().forEach(entry -> {
+                Vector3i position = entry.getPosition();
+                int runtimeId = entry.getDefinition().getRuntimeId();
+                steps.add(() -> repeaterLocks.block(position, runtimeId));
+            });
+        }
+        return () -> steps.stream().flatMap(step -> step.get().stream()).toList();
+    }
+
     private void sendBlockCorrection(int x, int y, int z, int runtimeId) {
         UpdateBlockPacket update = new UpdateBlockPacket();
         update.setBlockPosition(Vector3i.from(x, y, z));
@@ -3204,7 +3254,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             changed = true;
         }
         if (startGame.getServerConfigurationJoinInfo() == null) {
-            startGame.setServerConfigurationJoinInfo(new ServerConfigurationJoinInfo(null, null, null));
+            startGame.setServerConfigurationJoinInfo(new ServerConfigurationJoinInfo(null, null, null, null));
             changed = true;
         }
         // tickDeathSystems is corrected unconditionally by the caller — it is a client-behaviour
@@ -3530,6 +3580,9 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
      */
     private final StairSeams stairSeams = new StairSeams(ModernClientTo2169Translator.stairs());
     private final BlockJoinSeams blockJoinSeams = new BlockJoinSeams(ModernClientTo2169Translator.joins());
+
+    private static final int LOCKED_REPEATER_PROTOCOL = 2259;
+    private final RepeaterLocks repeaterLocks = new RepeaterLocks();
 
     private boolean loggedStairSeam;
     private boolean loggedBlockJoinSeam;
