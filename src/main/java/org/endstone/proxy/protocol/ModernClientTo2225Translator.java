@@ -50,6 +50,7 @@ public final class ModernClientTo2225Translator implements PacketTranslator {
 
     @Override
     public BedrockPacket translateClientbound(BedrockPacket packet, TranslationContext context) {
+        EntityHeartbeatSound.remap(packet, 615, 620);
         if (packet instanceof ClientboundDataStorePacket) {
             return null;
         }

@@ -78,6 +78,7 @@ public final class ModernClientTo2193Translator implements PacketTranslator {
 
     @Override
     public BedrockPacket translateClientbound(BedrockPacket packet, TranslationContext context) {
+        EntityHeartbeatSound.remap(packet, 614, 615);
         if (packet instanceof ClientboundUpdateSoundDataPacket sound) {
             return singleSoundEvent(sound);
         }
