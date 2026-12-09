@@ -9,6 +9,7 @@ import org.cloudburstmc.protocol.bedrock.packet.AddPlayerPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LocatorBarPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayerListPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveEntityPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
@@ -22,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.LongSupplier;
 
 public final class ClientWorldState {
     private final Set<Long> entityUniqueIds = new LinkedHashSet<>();
@@ -31,6 +33,16 @@ public final class ClientWorldState {
     private final Set<String> scoreboardObjectives = new LinkedHashSet<>();
     private final Set<Long> scoreboardIdentities = new LinkedHashSet<>();
     private final Set<UUID> locatorWaypointGroups = new LinkedHashSet<>();
+    private final Set<Integer> playerEffects = new LinkedHashSet<>();
+    private final LongSupplier playerRuntimeEntityId;
+
+    public ClientWorldState() {
+        this(() -> 0L);
+    }
+
+    public ClientWorldState(LongSupplier playerRuntimeEntityId) {
+        this.playerRuntimeEntityId = playerRuntimeEntityId;
+    }
 
     public synchronized void track(BedrockPacket packet) {
         if (packet instanceof AddEntityPacket addEntity) {
@@ -71,6 +83,8 @@ public final class ClientWorldState {
             trackScoreboardIdentity(scoreboardIdentity);
         } else if (packet instanceof LocatorBarPacket locatorBar) {
             trackLocatorBar(locatorBar);
+        } else if (packet instanceof MobEffectPacket effect) {
+            trackEffect(effect);
         }
     }
 
@@ -86,6 +100,13 @@ public final class ClientWorldState {
                     false
             ));
             packets.add(removeLink);
+        }
+        for (Integer effectId : playerEffects) {
+            MobEffectPacket removeEffect = new MobEffectPacket();
+            removeEffect.setRuntimeEntityId(playerRuntimeEntityId.getAsLong());
+            removeEffect.setEvent(MobEffectPacket.Event.REMOVE);
+            removeEffect.setEffectId(effectId);
+            packets.add(removeEffect);
         }
         for (Long bossBar : bossBars) {
             BossEventPacket removeBossBar = new BossEventPacket();
@@ -149,6 +170,8 @@ public final class ClientWorldState {
         int objectiveCount = scoreboardObjectives.size();
         int scoreboardIdentityCount = scoreboardIdentities.size();
         int locatorWaypointCount = locatorWaypointGroups.size();
+        int effectCount = playerEffects.size();
+        playerEffects.clear();
         entityUniqueIds.clear();
         entityLinks.clear();
         playerListEntries.clear();
@@ -159,7 +182,7 @@ public final class ClientWorldState {
         if (ProxyConnection.isPacketTracingConfigured()) {
             System.out.printf(
                     "Prepared client world cleanup: entities=%d links=%d playerListEntries=%d bossBars=%d "
-                            + "scoreboardObjectives=%d scoreboardIdentities=%d locatorWaypoints=%d packets=%d.%n",
+                            + "scoreboardObjectives=%d scoreboardIdentities=%d locatorWaypoints=%d effects=%d packets=%d.%n",
                     entityCount,
                     linkCount,
                     playerCount,
@@ -167,10 +190,23 @@ public final class ClientWorldState {
                     objectiveCount,
                     scoreboardIdentityCount,
                     locatorWaypointCount,
+                    effectCount,
                     packets.size()
             );
         }
         return packets;
+    }
+
+    private void trackEffect(MobEffectPacket packet) {
+        long player = playerRuntimeEntityId.getAsLong();
+        if (player <= 0 || packet.getRuntimeEntityId() != player) {
+            return;
+        }
+        if (packet.getEvent() == MobEffectPacket.Event.REMOVE) {
+            playerEffects.remove(packet.getEffectId());
+        } else {
+            playerEffects.add(packet.getEffectId());
+        }
     }
 
     private void addEntity(long uniqueEntityId) {

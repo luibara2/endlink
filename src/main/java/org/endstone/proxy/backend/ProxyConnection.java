@@ -49,7 +49,7 @@ public final class ProxyConnection {
     private final CrossBackendPalette crossBackendPalette;
     private Boolean clientBlockIdsHashed;
     private boolean clientRequestsSubChunks;
-    private final ClientWorldState clientWorldState = new ClientWorldState();
+    private final ClientWorldState clientWorldState = new ClientWorldState(this::clientPlayerRuntimeEntityId);
     private final SubChunkBridge subChunkBridge = new SubChunkBridge();
     private BackendSession backend;
     private String backendName;

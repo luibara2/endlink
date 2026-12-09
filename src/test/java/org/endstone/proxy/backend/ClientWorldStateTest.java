@@ -2,11 +2,17 @@ package org.endstone.proxy.backend;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.v2168.Bedrock_v2168;
+import org.cloudburstmc.protocol.bedrock.codec.v291.Bedrock_v291;
+import org.cloudburstmc.protocol.bedrock.codec.v662.Bedrock_v662;
+import org.cloudburstmc.protocol.bedrock.codec.v2259.Bedrock_v2259;
+import org.cloudburstmc.protocol.bedrock.codec.v898.Bedrock_v898;
 import org.cloudburstmc.protocol.bedrock.data.LocatorBarWaypoint;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LocatorBarPacket;
+import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
 import org.cloudburstmc.protocol.bedrock.packet.RemoveObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetDisplayObjectivePacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetScoreboardIdentityPacket;
@@ -119,6 +125,43 @@ final class ClientWorldStateTest {
         state.track(removeWaypoint);
 
         assertTrue(state.clearPackets().isEmpty());
+    }
+
+    @Test
+    void removesOnlyTheEffectsTheLocalPlayerStillHas() {
+        ClientWorldState state = new ClientWorldState(() -> 5L);
+        state.track(effect(5L, 14, MobEffectPacket.Event.ADD));
+        state.track(effect(5L, 14, MobEffectPacket.Event.MODIFY));
+        state.track(effect(5L, 1, MobEffectPacket.Event.ADD));
+        state.track(effect(5L, 1, MobEffectPacket.Event.REMOVE));
+        state.track(effect(6L, 16, MobEffectPacket.Event.ADD));
+
+        List<BedrockPacket> cleanup = state.clearPackets();
+
+        assertEquals(1, cleanup.size());
+        MobEffectPacket removal = only(cleanup, MobEffectPacket.class);
+        assertEquals(5L, removal.getRuntimeEntityId());
+        assertEquals(14, removal.getEffectId());
+        assertEquals(MobEffectPacket.Event.REMOVE, removal.getEvent());
+        for (BedrockCodec codec : List.of(
+                Bedrock_v291.CODEC, Bedrock_v662.CODEC, Bedrock_v898.CODEC, Bedrock_v2168.CODEC, Bedrock_v2259.CODEC)) {
+            ByteBuf buffer = Unpooled.buffer();
+            try {
+                codec.tryEncode(codec.createHelper(), buffer, removal);
+                assertTrue(buffer.isReadable());
+            } finally {
+                buffer.release();
+            }
+        }
+        assertTrue(state.clearPackets().isEmpty());
+    }
+
+    private static MobEffectPacket effect(long runtimeEntityId, int effectId, MobEffectPacket.Event event) {
+        MobEffectPacket packet = new MobEffectPacket();
+        packet.setRuntimeEntityId(runtimeEntityId);
+        packet.setEffectId(effectId);
+        packet.setEvent(event);
+        return packet;
     }
 
     @Test
