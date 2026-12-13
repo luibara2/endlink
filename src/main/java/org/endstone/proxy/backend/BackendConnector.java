@@ -424,9 +424,9 @@ public final class BackendConnector {
     }
 
     public void connect(ProxyConnection connection, BackendConfig backendConfig) {
-        connection.beginJoinAttempt();
+        long attempt = connection.beginJoinAttempt();
         connection.markBackendAttemptStarted();
-        connectInternal(connection, backendConfig, true, new BackendActivation() {
+        connectInternal(connection, backendConfig, true, attempt, new BackendActivation() {
             @Override
             public void onReady(BackendSession backend) {
                 connection.trySetBackend(backendConfig.name(), backend);
@@ -441,7 +441,7 @@ public final class BackendConnector {
                 // Covers both "the backend never answered" and "the handshake failed", since the
                 // dial-out reports through here too; the text has to fit either.
                 if (joinFailover.handleJoinFailure(connection, backendConfig.name(),
-                        failureMessage(exception, "unreachable"))) {
+                        failureMessage(exception, "unreachable"), attempt)) {
                     return;
                 }
                 connection.clientSession().disconnect(failureMessage(
@@ -468,7 +468,7 @@ public final class BackendConnector {
         connection.markBackendAttemptStarted();
         CompletableFuture<Void> completion = new CompletableFuture<>();
         try {
-            connectInternal(connection, backendConfig, false, new BackendActivation() {
+            connectInternal(connection, backendConfig, false, connection.joinAttempt(), new BackendActivation() {
                 @Override
                 public void onReady(BackendSession backend) {
                     sendMessage(connection, "Joining " + backendConfig.name() + "...");
@@ -530,6 +530,7 @@ public final class BackendConnector {
             ProxyConnection connection,
             BackendConfig backendConfig,
             boolean disconnectClientOnClose,
+            long joinAttempt,
             BackendActivation activation
     ) {
         ProxySessionProfile previousProfile = connection.sessionProfile();
@@ -589,6 +590,7 @@ public final class BackendConnector {
                         BackendSession backend = (BackendSession) session;
                         createdSession.set(backend);
                         backend.setConnection(connection);
+                        backend.setJoinAttempt(joinAttempt);
                         backend.setDisconnectClientOnClose(disconnectClientOnClose);
                         org.endstone.proxy.plugin.TrafficTap.installBackend(
                                 backend.getPeer().getChannel(), connection, backendConfig.name());

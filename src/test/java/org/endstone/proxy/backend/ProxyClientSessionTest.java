@@ -12,6 +12,7 @@ import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.endstone.proxy.auth.AuthData;
 import org.endstone.proxy.auth.ClientLogin;
+import org.endstone.proxy.config.BackendConfig;
 import org.endstone.proxy.crypto.BedrockCrypto;
 import org.endstone.proxy.session.ProxyClientSession;
 import org.endstone.proxy.session.ProxySessionProfile;
@@ -24,7 +25,10 @@ import java.net.InetSocketAddress;
 import java.net.SocketAddress;
 import java.security.KeyPair;
 import java.time.Clock;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -65,6 +69,80 @@ final class ProxyClientSessionTest {
         assertNull(connection.connectingBackend());
         assertFalse(channel.isActive());
         channel.finishAndReleaseAll();
+    }
+
+    @Test
+    void installingAnotherInitialBackendClosesTheOneItReplaces() {
+        TestClientSession client = new TestClientSession();
+        ProxyConnection connection = new ProxyConnection(client, null, null, null, null, null);
+        EmbeddedChannel firstChannel = new EmbeddedChannel();
+        EmbeddedChannel secondChannel = new EmbeddedChannel();
+        BackendSession first = new BackendSession(new BedrockPeer(firstChannel, BackendSession::new), 0);
+        BackendSession second = new BackendSession(new BedrockPeer(secondChannel, BackendSession::new), 0);
+
+        assertTrue(connection.tryTrackConnectingBackend(first));
+        assertTrue(connection.trySetBackend("hub", first));
+        assertTrue(connection.tryTrackConnectingBackend(second));
+        assertTrue(connection.trySetBackend("afk", second));
+        firstChannel.runPendingTasks();
+
+        assertSame(second, connection.backend());
+        assertFalse(firstChannel.isActive());
+        assertTrue(secondChannel.isActive());
+        assertTrue(client.isConnected());
+        firstChannel.finishAndReleaseAll();
+        secondChannel.finishAndReleaseAll();
+    }
+
+    @Test
+    void aLateReportFromAnEarlierJoinAttemptIsNotClaimed() {
+        TestClientSession client = new TestClientSession();
+        ProxyConnection connection = new ProxyConnection(client, null, null, null, null, null);
+
+        long first = connection.beginJoinAttempt();
+        assertTrue(connection.claimJoinFailure(first));
+        assertFalse(connection.claimJoinFailure(first));
+        long second = connection.beginJoinAttempt();
+
+        assertFalse(connection.claimJoinFailure(first));
+        assertTrue(connection.claimJoinFailure(second));
+    }
+
+    @Test
+    void aSecondReportFromADeadAttemptDoesNotDialAnotherBackend() throws Exception {
+        TestClientSession client = new TestClientSession();
+        KeyPair keyPair = BedrockCrypto.createKeyPair();
+        ClientLogin login = new ClientLogin(
+                new AuthData("*Player", UUID.randomUUID(), "12345"),
+                new JSONObject(),
+                keyPair.getPublic()
+        );
+        ProxyConnection connection = new ProxyConnection(client, null, login, keyPair, new LoginPacket(), null);
+        BackendConfig hub = new BackendConfig("hub", InetSocketAddress.createUnresolved("127.0.0.1", 1));
+        BackendConfig afk = new BackendConfig("afk", InetSocketAddress.createUnresolved("127.0.0.1", 2));
+        LinkedBlockingQueue<Long> dials = new LinkedBlockingQueue<>();
+        JoinFailover joinFailover = new JoinFailover((dialled, backend) -> dials.add(dialled.beginJoinAttempt()));
+        connection.beginJoinSequence(List.of(hub, afk));
+        long first = connection.beginJoinAttempt();
+
+        assertTrue(joinFailover.handleJoinFailure(connection, "skygen", "unreachable", first));
+        Long second = dials.poll(5, TimeUnit.SECONDS);
+        assertTrue(joinFailover.handleJoinFailure(connection, "skygen", "disconnect.lost", first));
+
+        assertNull(dials.poll(200, TimeUnit.MILLISECONDS));
+        assertSame(afk, connection.nextJoinCandidate());
+        assertTrue(second != null && second == first + 1);
+    }
+
+    @Test
+    void aFailureOutsideTheJoinSequenceIsLeftToTheCallerWhateverItsAttempt() {
+        TestClientSession client = new TestClientSession();
+        ProxyConnection connection = new ProxyConnection(client, null, null, null, null, null);
+        JoinFailover joinFailover = new JoinFailover((dialled, backend) -> { });
+        long first = connection.beginJoinAttempt();
+        connection.beginJoinAttempt();
+
+        assertFalse(joinFailover.handleJoinFailure(connection, "hub", "disconnect.lost", first));
     }
 
     @Test

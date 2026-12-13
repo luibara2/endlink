@@ -8,6 +8,7 @@ import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
 public final class BackendSession extends BedrockClientSession {
     private ProxyConnection connection;
     private boolean disconnectClientOnClose = true;
+    private volatile long joinAttempt;
     private boolean dropSubChunkRequests;
     private BedrockPacketWrapper currentInboundPacket;
 
@@ -34,6 +35,14 @@ public final class BackendSession extends BedrockClientSession {
 
     public void setDropSubChunkRequests(boolean dropSubChunkRequests) {
         this.dropSubChunkRequests = dropSubChunkRequests;
+    }
+
+    public void setJoinAttempt(long joinAttempt) {
+        this.joinAttempt = joinAttempt;
+    }
+
+    public long joinAttempt() {
+        return joinAttempt;
     }
 
     public void discardInboundPackets() {

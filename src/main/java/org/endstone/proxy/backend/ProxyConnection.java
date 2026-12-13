@@ -390,6 +390,8 @@ public final class ProxyConnection {
         if (backendName == null || backendName.isBlank()) {
             throw new IllegalArgumentException("backendName cannot be blank");
         }
+        BackendSession replaced = null;
+        boolean installed = false;
         synchronized (this) {
             boolean untrackedLiveBackend = backend != null
                     && client != null
@@ -404,12 +406,24 @@ public final class ProxyConnection {
                     pendingBackend = null;
                 }
             } else {
+                if (backend != null && this.backend != backend) {
+                    replaced = this.backend;
+                }
                 installBackend(backendName, backend);
-                return true;
+                installed = true;
             }
         }
-        abandonBackend(backend, "Client disconnected during backend handshake");
-        return false;
+        if (!installed) {
+            abandonBackend(backend, "Client disconnected during backend handshake");
+            return false;
+        }
+        if (replaced != null) {
+            if (replaced.getPacketHandler() instanceof BackendRelayPacketHandler relay) {
+                relay.releasePendingJoin();
+            }
+            abandonBackend(replaced, "Replaced by another backend connection");
+        }
+        return true;
     }
 
     public org.endstone.proxy.plugin.ConnectionPlayer pluginPlayer() {
@@ -685,8 +699,12 @@ public final class ProxyConnection {
     }
 
     /** Numbers the current attempt, so a failure of an earlier one cannot end a later one. */
-    public synchronized void beginJoinAttempt() {
-        joinAttemptId++;
+    public synchronized long beginJoinAttempt() {
+        return ++joinAttemptId;
+    }
+
+    public synchronized long joinAttempt() {
+        return joinAttemptId;
     }
 
     /**
@@ -695,10 +713,11 @@ public final class ProxyConnection {
      * <p>One dead backend surfaces on several paths at once — the activation, the session close and
      * the relay's disconnect can all fire for a single failure. The first caller acts; the rest are
      * told the failure is already handled so they neither kick the player nor burn a second
-     * candidate on the same outage.</p>
+     * candidate on the same outage. A report about an earlier attempt is refused as well, since it
+     * can arrive after the next candidate has already been dialled.</p>
      */
-    public synchronized boolean claimJoinFailure() {
-        if (lastHandledJoinAttemptId == joinAttemptId) {
+    public synchronized boolean claimJoinFailure(long attempt) {
+        if (attempt != joinAttemptId || lastHandledJoinAttemptId == joinAttemptId) {
             return false;
         }
         lastHandledJoinAttemptId = joinAttemptId;

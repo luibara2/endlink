@@ -4046,7 +4046,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         boolean handled;
         if (!inWorld) {
             connection.rememberBackendRefusal(text, false);
-            handled = joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, text);
+            handled = joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, text, backend.joinAttempt());
         } else {
             handled = failover.beginKickRelay(connection, backendName, text);
         }
@@ -4138,9 +4138,13 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         );
     }
 
+    void releasePendingJoin() {
+        pendingJoinRegistry.removeIfPending(pendingJoin);
+    }
+
     @Override
     public void onDisconnect(CharSequence reason) {
-        pendingJoinRegistry.removeIfPending(pendingJoin);
+        releasePendingJoin();
         if (connection.clientSession().isConnected()) {
             System.err.printf(
                     "Backend %s disconnected player %s unexpectedly: %s.%n",
@@ -4160,7 +4164,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 backend.setDisconnectClientOnClose(false);
                 return;
             }
-            if (joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, reason)) {
+            if (joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, reason, backend.joinAttempt())) {
                 // Dropped before StartGame: the player has no world to be moved out of, so the join
                 // try-list owns this, not mid-session failover.
                 backend.setDisconnectClientOnClose(false);

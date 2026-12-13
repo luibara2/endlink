@@ -289,7 +289,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                 "Backend " + backendName + " rejected the login: " + cause);
         try {
             if (joinFailover == null
-                    || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage())) {
+                    || !joinFailover.handleJoinFailure(connection, backendName, failure.getMessage(), backend.joinAttempt())) {
                 activation.onFailure(backend, failure);
             }
         } finally {
@@ -428,7 +428,7 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                 backendName,
                 reason
         );
-        if (joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, reason)) {
+        if (joinFailover != null && joinFailover.handleJoinFailure(connection, backendName, reason, backend.joinAttempt())) {
             return;
         }
         if (warnedPreHandshakeDisconnect) {

@@ -2,6 +2,8 @@ package org.endstone.proxy.backend;
 
 import org.endstone.proxy.config.BackendConfig;
 
+import java.util.function.BiConsumer;
+
 /**
  * Walks the join try-list when the backend a player is being connected to will not have them.
  *
@@ -12,31 +14,43 @@ import org.endstone.proxy.config.BackendConfig;
  *
  * <p>A single dead backend is reported through several paths at once (the activation, the session
  * close, the relay's disconnect, and the rethrow the login handler catches). All of them route here,
- * and {@link ProxyConnection#claimJoinFailure()} makes sure exactly one of them advances the
+ * and {@link ProxyConnection#claimJoinFailure(long)} makes sure exactly one of them advances the
  * sequence.</p>
  */
 final class JoinFailover {
-    private final BackendConnector backendConnector;
+    private final BiConsumer<ProxyConnection, BackendConfig> dialer;
 
     JoinFailover(BackendConnector backendConnector) {
-        this.backendConnector = backendConnector;
+        this((connection, backend) -> backendConnector.connect(connection, backend));
+    }
+
+    JoinFailover(BiConsumer<ProxyConnection, BackendConfig> dialer) {
+        this.dialer = dialer;
     }
 
     /**
      * @return true when the caller must <em>not</em> disconnect the client: either the next
      *         candidate is being tried, or the player has already been told the network is down
      */
-    boolean handleJoinFailure(ProxyConnection connection, String failedBackendName, CharSequence reason) {
+    boolean handleJoinFailure(
+            ProxyConnection connection,
+            String failedBackendName,
+            CharSequence reason,
+            long attempt
+    ) {
         if (!connection.isJoinSequenceActive() || connection.hasClientJoinedWorld()) {
             // Not a join failure. A backend dying under a player who is already in a world belongs
             // to BackendFailover, and the caller's own handling is correct.
             return false;
         }
+        if (attempt != connection.joinAttempt()) {
+            return true;
+        }
         if (!connection.clientSession().isConnected()) {
             connection.endJoinSequence();
             return true;
         }
-        if (!connection.claimJoinFailure()) {
+        if (!connection.claimJoinFailure(attempt)) {
             // Another path got here first for this same attempt.
             return true;
         }
@@ -89,13 +103,14 @@ final class JoinFailover {
     }
 
     private void attempt(ProxyConnection connection, BackendConfig backend) {
+        long previousAttempt = connection.joinAttempt();
         try {
-            backendConnector.connect(connection, backend);
+            dialer.accept(connection, backend);
         } catch (Exception exception) {
             // connect() reports through the activation, which comes back here; this only covers a
             // throw that never reached it. Without it a candidate that fails synchronously would
             // strand the player on a connection nobody is driving.
-            handleJoinFailure(connection, backend.name(), String.valueOf(exception.getMessage()));
+            handleJoinFailure(connection, backend.name(), String.valueOf(exception.getMessage()), previousAttempt + 1);
         }
     }
 }
