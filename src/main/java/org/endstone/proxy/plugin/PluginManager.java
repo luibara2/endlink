@@ -46,7 +46,7 @@ public final class PluginManager {
     private static final String DESCRIPTOR = "endlink-plugin.properties";
 
     private final Path pluginsDirectory;
-    private final ProxyConfig proxyConfig;
+    private volatile ProxyConfig proxyConfig;
     private final List<LoadedPlugin> plugins = new ArrayList<>();
     private final List<ProtocolUpgrade> protocolUpgrades = new ArrayList<>();
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
@@ -88,6 +88,10 @@ public final class PluginManager {
     }
 
     private record LoadedPlugin(String name, EndlinkPlugin plugin, URLClassLoader classLoader, Path jar) {
+    }
+
+    public void updateProxyConfig(ProxyConfig next) {
+        this.proxyConfig = next;
     }
 
     public PluginManager(Path pluginsDirectory, ProxyConfig proxyConfig) {

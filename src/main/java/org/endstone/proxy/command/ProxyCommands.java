@@ -17,6 +17,7 @@ public final class ProxyCommands {
                 new ProxyCommand("perm", "Grant or revoke proxy permissions"),
                 new ProxyCommand("maintenance", "Turn maintenance mode on or off"),
                 new ProxyCommand("addons", "List, load, unload or reload proxy addons"),
+                new ProxyCommand("greload", "Re-read backend settings without a restart"),
                 new ProxyCommand("gban", "Ban a player from the whole proxy"),
                 new ProxyCommand("gunban", "Lift a proxy-wide ban"),
                 new ProxyCommand("gkick", "Kick a player from the whole proxy"),

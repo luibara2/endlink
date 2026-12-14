@@ -90,6 +90,9 @@ public final class BedrockProxyListener {
     private NetworkCommands networkCommandsRef;
     private DirectFrontendService frontendService;
     private volatile BackendDirectory runtimeBackendDirectory;
+    private BackendConnector runtimeBackendConnector;
+    private java.nio.file.Path configPath;
+    private ProxyConfig appliedConfig;
 
     private final class ListenerRuntime implements org.endstone.proxy.plugin.PluginRuntime {
         @Override
@@ -241,6 +244,71 @@ public final class BedrockProxyListener {
         }
     }
 
+    public void setConfigPath(java.nio.file.Path configPath) {
+        this.configPath = configPath;
+    }
+
+    public synchronized String reloadBackends() {
+        BackendDirectory directory = runtimeBackendDirectory;
+        BackendConnector connector = runtimeBackendConnector;
+        if (configPath == null || directory == null || connector == null) {
+            return "Reload is not available on this proxy.";
+        }
+        ProxyConfig next;
+        try {
+            next = ProxyConfig.load(configPath);
+        } catch (IOException | RuntimeException exception) {
+            return "Reload failed, nothing changed: " + exception.getMessage();
+        }
+        ProxyConfig previous = appliedConfig;
+        ProxyConfig applied = previous.withBackendSettings(next);
+        directory.replace(applied.backends(), applied.backend().name(), applied.hubBackendName());
+        permissions.reconfigure(applied.permissions());
+        connector.reconfigure(applied.policy(), applied.backendProtocol());
+        appliedConfig = applied;
+        if (pluginManager != null) {
+            pluginManager.updateProxyConfig(applied);
+        }
+        return describeReload(previous, applied, config.settingsNeedingRestart(next));
+    }
+
+    private static String describeReload(ProxyConfig before, ProxyConfig after, List<String> needRestart) {
+        List<String> added = new java.util.ArrayList<>();
+        List<String> changed = new java.util.ArrayList<>();
+        List<String> removed = new java.util.ArrayList<>();
+        after.backends().forEach((key, backend) -> {
+            BackendConfig old = before.backends().get(key);
+            if (old == null) {
+                added.add(backend.name());
+            } else if (!old.equals(backend)) {
+                changed.add(backend.name());
+            }
+        });
+        before.backends().forEach((key, backend) -> {
+            if (!after.backends().containsKey(key)) {
+                removed.add(backend.name());
+            }
+        });
+        StringBuilder result = new StringBuilder("Reloaded ")
+                .append(after.backends().size())
+                .append(" backend(s).");
+        if (!added.isEmpty()) {
+            result.append(" Added: ").append(String.join(", ", added)).append('.');
+        }
+        if (!changed.isEmpty()) {
+            result.append(" Changed: ").append(String.join(", ", changed)).append('.');
+        }
+        if (!removed.isEmpty()) {
+            result.append(" Removed: ").append(String.join(", ", removed)).append('.');
+        }
+        if (!needRestart.isEmpty()) {
+            result.append(" Also changed but needs a restart: ")
+                    .append(String.join(", ", needRestart))
+                    .append('.');
+        }
+        return result.toString();
+    }
+
     public void start() throws IOException {
         InetSocketAddress listen = config.listenAddress();
         backendVerificationServer.start();
@@ -309,6 +377,9 @@ public final class BedrockProxyListener {
         networkCommands.setLoginGate(loginGate);
         networkCommands.setPluginManager(pluginManager);
         networkCommandsRef = networkCommands;
+        runtimeBackendConnector = backendConnector;
+        appliedConfig = config;
+        networkCommands.setReloader(this::reloadBackends);
         org.endstone.proxy.plugin.PluginHooks.bind(backendDirectory, backendConnector.switcher(), permissions);
         runtimeBackendDirectory = backendDirectory;
         console = new ProxyConsole(networkCommands, this::stop);

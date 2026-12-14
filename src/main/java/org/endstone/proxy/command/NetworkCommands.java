@@ -178,6 +178,24 @@ public final class NetworkCommands {
         this.pluginManager = pluginManager;
     }
 
+    private volatile java.util.function.Supplier<String> reloader;
+
+    public void setReloader(java.util.function.Supplier<String> reloader) {
+        this.reloader = reloader;
+    }
+
+    public void reload(CommandSender sender) {
+        java.util.function.Supplier<String> current = reloader;
+        if (current == null) {
+            sender.sendMessage("Reload is not available on this proxy.");
+            return;
+        }
+        String result = current.get();
+        System.out.printf("%s ran greload: %s%n", sender.name(), result);
+        sender.sendMessage(result);
+        onPermissionsChanged.run();
+    }
+
     public void addons(CommandSender sender, List<String> arguments) {
         org.endstone.proxy.plugin.PluginManager manager = pluginManager;
         if (manager == null) {

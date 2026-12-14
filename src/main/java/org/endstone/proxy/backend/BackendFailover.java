@@ -32,7 +32,7 @@ public final class BackendFailover {
 
     private final BackendDirectory backendDirectory;
     private final BackendConnector backendConnector;
-    private final FailoverConfig failoverConfig;
+    private volatile FailoverConfig failoverConfig;
 
     public BackendFailover(
             BackendDirectory backendDirectory,
@@ -42,6 +42,12 @@ public final class BackendFailover {
         this.backendDirectory = backendDirectory;
         this.backendConnector = backendConnector;
         this.failoverConfig = failoverConfig == null ? FailoverConfig.disabled() : failoverConfig;
+        warnAboutUnknownTargets();
+    }
+
+    synchronized void reconfigure(FailoverConfig next) {
+        this.failoverConfig = next == null ? FailoverConfig.disabled() : next;
+        this.protocolFaultLog = null;
         warnAboutUnknownTargets();
     }
 

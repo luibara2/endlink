@@ -63,6 +63,10 @@ final class BackendTransportResolver {
         return null;
     }
 
+    void forgetAll() {
+        detected.clear();
+    }
+
     private static String key(BackendConfig backend) {
         return backend.name().toLowerCase(Locale.ROOT);
     }

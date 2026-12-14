@@ -90,6 +90,7 @@ public final class ProxyConsole {
             case "perm", "permission" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
             case "addons", "plugins" -> networkCommands.addons(sender, arguments);
+            case "greload", "reload" -> networkCommands.reload(sender);
             case "gban", "ban" -> networkCommands.moderation(sender, "gban", arguments);
             case "gunban", "unban", "pardon" -> networkCommands.moderation(sender, "gunban", arguments);
             case "gkick", "kick" -> networkCommands.moderation(sender, "gkick", arguments);
@@ -118,6 +119,7 @@ public final class ProxyConsole {
         sender.sendMessage("perm list                  - every runtime grant");
         sender.sendMessage("maintenance <on|off|status> - only allowed players may join");
         sender.sendMessage("addons [list|load <file.jar>|unload <name>|reload <name>] - manage addons without a restart");
+        sender.sendMessage("greload - add, change or remove backends from config.properties without a restart");
         sender.sendMessage("ban <player|xuid:..> [5h|7d|perm] [reason] - ban from the whole proxy");
         sender.sendMessage("unban <player|xuid:..>     - lift a proxy ban");
         sender.sendMessage("kick <player> [reason]     - remove a player from the proxy");

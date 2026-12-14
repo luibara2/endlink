@@ -65,6 +65,7 @@ public final class BackendCommandRouter {
             case "perm" -> networkCommands.permission(sender, arguments);
             case "maintenance" -> networkCommands.maintenance(sender, arguments);
             case "addons" -> networkCommands.addons(sender, arguments);
+            case "greload" -> networkCommands.reload(sender);
             case "gban", "gunban", "gkick", "gmute", "gunmute", "gbans" ->
                     networkCommands.moderation(sender, name, arguments);
             default -> {

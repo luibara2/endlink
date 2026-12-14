@@ -70,14 +70,14 @@ public final class BackendConnector {
     private final ProxyCommandRegistry commandRegistry;
     private final PendingJoinRegistry pendingJoinRegistry;
     private final ProtocolRegistry protocolRegistry;
-    private final CanonicalProtocol backendProtocolOverride;
+    private volatile CanonicalProtocol backendProtocolOverride;
     private final boolean backendVerificationEnabled;
     private final BackendProtocolDetector backendProtocolDetector;
     private final NetherNetBackendDialer netherNetDialer;
     private final BackendTransportResolver transportResolver;
     private final OfflineLoginForge offlineLoginForge;
     private final Function<String, String> verifiedXuidLookup;
-    private final ProxyPolicy policy;
+    private volatile ProxyPolicy policy;
     private final BackendSwitchConfig switchConfig;
     private final ConnectedPlayerRegistry connectedPlayers;
     private final ProxyPermissions permissions;
@@ -184,6 +184,13 @@ public final class BackendConnector {
         this.switcher = new BackendSwitcher(this, this.switchConfig);
         this.failover = new BackendFailover(backendDirectory, this, this.policy.failover());
         this.joinFailover = new JoinFailover(this);
+    }
+
+    public void reconfigure(ProxyPolicy next, CanonicalProtocol protocolOverride) {
+        this.policy = next;
+        this.backendProtocolOverride = protocolOverride;
+        this.transportResolver.forgetAll();
+        this.failover.reconfigure(next.failover());
     }
 
     /**

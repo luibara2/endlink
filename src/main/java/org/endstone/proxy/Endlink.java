@@ -47,6 +47,7 @@ public final class Endlink {
         org.endstone.proxy.login.LoginGate loginGate =
                 org.endstone.proxy.login.LoginGate.of(maintenance, pluginManager, permissions);
         listener.setLoginGate(loginGate);
+        listener.setConfigPath(configPath);
 
         java.util.Properties raw = new java.util.Properties();
         try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(configPath)) {

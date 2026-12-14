@@ -92,6 +92,67 @@ public record ProxyConfig(
         // resourcePacksDir may be null (no packs configured)
     }
 
+    public ProxyConfig withBackendSettings(ProxyConfig next) {
+        return new ProxyConfig(
+                listenAddress,
+                udpBuffers,
+                next.backend,
+                next.backends,
+                next.hubBackendName,
+                next.backendProtocol,
+                backendVerification,
+                new ProxyPolicy(
+                        next.policy.failover(),
+                        policy.backendSwitch(),
+                        next.policy.permissions(),
+                        policy.security(),
+                        next.policy.forcedHosts(),
+                        next.policy.join(),
+                        next.policy.commands()
+                ),
+                motd,
+                subMotd,
+                gameType,
+                maxPlayers,
+                compressionAlgorithm,
+                compressionThreshold,
+                resourcePacksDir,
+                cacheBackendPacks,
+                backendPackCacheDir,
+                crossBackendPalette,
+                crossBackendPaletteCacheFile,
+                publicAddress,
+                nethernet
+        );
+    }
+
+    public List<String> settingsNeedingRestart(ProxyConfig next) {
+        List<String> changed = new java.util.ArrayList<>();
+        addIfChanged(changed, "listener", listenAddress, next.listenAddress);
+        addIfChanged(changed, "network.udp", udpBuffers, next.udpBuffers);
+        addIfChanged(changed, "backendVerification", backendVerification, next.backendVerification);
+        addIfChanged(changed, "switch", policy.backendSwitch(), next.policy.backendSwitch());
+        addIfChanged(changed, "security", policy.security(), next.policy.security());
+        addIfChanged(changed, "motd", motd, next.motd);
+        addIfChanged(changed, "subMotd", subMotd, next.subMotd);
+        addIfChanged(changed, "gameType", gameType, next.gameType);
+        addIfChanged(changed, "maxPlayers", maxPlayers, next.maxPlayers);
+        addIfChanged(changed, "compression", compressionAlgorithm, next.compressionAlgorithm);
+        addIfChanged(changed, "compressionThreshold", compressionThreshold, next.compressionThreshold);
+        addIfChanged(changed, "resourcePacks.dir", resourcePacksDir, next.resourcePacksDir);
+        addIfChanged(changed, "resourcePacks.cacheBackendPacks", cacheBackendPacks, next.cacheBackendPacks);
+        addIfChanged(changed, "crossBackendPalette", crossBackendPalette, next.crossBackendPalette);
+        addIfChanged(changed, "publicAddress", publicAddress, next.publicAddress);
+        addIfChanged(changed, "nethernet", nethernet, next.nethernet);
+        return changed;
+    }
+
+    private static void addIfChanged(List<String> changed, String name, Object before, Object after) {
+        if (!java.util.Objects.equals(before, after)) {
+            changed.add(name);
+        }
+    }
+
     public FailoverConfig failover() {
         return policy.failover();
     }
@@ -141,6 +202,10 @@ public record ProxyConfig(
 
         // Deliberately re-read the file even on the run that just created it, so what is on disk and
         // what the proxy is running can never disagree.
+        return load(path);
+    }
+
+    public static ProxyConfig load(Path path) throws IOException {
         Properties properties = new Properties();
         try (InputStream input = Files.newInputStream(path)) {
             properties.load(input);

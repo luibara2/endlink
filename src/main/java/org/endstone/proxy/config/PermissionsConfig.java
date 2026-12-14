@@ -38,7 +38,7 @@ public record PermissionsConfig(Set<String> admins, Set<String> adminCommands, S
      * over the proxy itself rather than one capability.
      */
     public static final Set<String> ALWAYS_ADMIN = Set.of("perm", "maintenance", "addons",
-            "gban", "gunban", "gkick", "gmute", "gunmute", "gbans");
+            "gban", "gunban", "gkick", "gmute", "gunmute", "gbans", "greload");
 
     public PermissionsConfig {
         admins = lowercased(admins);

@@ -12,35 +12,41 @@ import java.util.Map;
 import java.util.Optional;
 
 public final class BackendDirectory {
-    private final Map<String, BackendConfig> backends;
-    private final String defaultBackendName;
-    private final String hubBackendName;
+    private record Snapshot(Map<String, BackendConfig> backends, String defaultName, String hubName) {
+    }
+
+    private volatile Snapshot snapshot;
 
     public BackendDirectory(Map<String, BackendConfig> backends, String defaultBackendName, String hubBackendName) {
+        replace(backends, defaultBackendName, hubBackendName);
+    }
+
+    public void replace(Map<String, BackendConfig> backends, String defaultBackendName, String hubBackendName) {
         if (backends == null || backends.isEmpty()) {
             throw new IllegalArgumentException("backends cannot be empty");
         }
-        this.backends = normalized(backends);
-        this.defaultBackendName = normalize(defaultBackendName);
-        this.hubBackendName = normalize(hubBackendName);
-        if (!this.backends.containsKey(this.defaultBackendName)) {
+        Snapshot next = new Snapshot(normalized(backends), normalize(defaultBackendName), normalize(hubBackendName));
+        if (!next.backends().containsKey(next.defaultName())) {
             throw new IllegalArgumentException("default backend is not configured: " + defaultBackendName);
         }
-        if (!this.backends.containsKey(this.hubBackendName)) {
+        if (!next.backends().containsKey(next.hubName())) {
             throw new IllegalArgumentException("hub backend is not configured: " + hubBackendName);
         }
+        snapshot = next;
     }
 
     public BackendConfig defaultBackend() {
-        return backends.get(defaultBackendName);
+        Snapshot current = snapshot;
+        return current.backends().get(current.defaultName());
     }
 
     public BackendConfig hubBackend() {
-        return backends.get(hubBackendName);
+        Snapshot current = snapshot;
+        return current.backends().get(current.hubName());
     }
 
     public Optional<BackendConfig> find(String name) {
-        return Optional.ofNullable(backends.get(normalize(name)));
+        return Optional.ofNullable(snapshot.backends().get(normalize(name)));
     }
 
     /**
@@ -58,18 +64,18 @@ public final class BackendDirectory {
             return Optional.empty();
         }
         String normalizedHost = normalizeHost(host);
-        return backends.values().stream()
+        return backends().stream()
                 .filter(backend -> backend.address().getPort() == port)
                 .filter(backend -> matchesHost(backend.address(), normalizedHost))
                 .findFirst();
     }
 
     public Collection<BackendConfig> backends() {
-        return backends.values();
+        return snapshot.backends().values();
     }
 
     public Collection<String> backendNames() {
-        return backends.values().stream()
+        return backends().stream()
                 .map(BackendConfig::name)
                 .toList();
     }

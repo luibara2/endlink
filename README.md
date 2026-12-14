@@ -484,6 +484,17 @@ The settings worth knowing before a first run:
 | `resourcePacks.cacheBackendPacks` | Learns each backend's packs into `cache/packs` and serves them itself, so packs work after a switch without copying them into the directory above. The first player to switch to an unlearned backend waits for one download. A pack edited on a backend is noticed and re-learned even when its `manifest.json` version does not change |
 | `crossBackendPalette` | Leave on if any backend has custom items or entities — it is what keeps them rendering after a switch. The proxy learns each backend's registry on the first visit and caches it in `cache/backend-palettes.nbt`; after an addon change, the first player there sees the old registry until they rejoin |
 
+## Changing backends without a restart
+
+Edit `config.properties`, then run `greload` on the console (or `/greload` in game as an
+administrator). Backends are added, changed and removed live, together with everything that names
+them: `hubBackend`, `join.*`, `failover.*`, `forcedHost.*`, `commands.*` and `permissions.*`.
+Players stay connected. Someone on a removed backend stays there until they switch or leave.
+
+If the file cannot be read or is invalid, nothing changes and the command says why. Settings of the
+proxy itself (listener, NetherNet, security, switch timings, MOTD and so on) still need a restart,
+and `greload` names any of them you changed.
+
 ## Maintenance mode
 
 Close the network to everyone but a few players without touching a backend:

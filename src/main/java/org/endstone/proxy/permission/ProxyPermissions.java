@@ -52,13 +52,17 @@ public final class ProxyPermissions {
     public static final String COMMAND_PREFIX = "command.";
     public static final String SERVER_PREFIX = "server.";
 
-    private final PermissionsConfig config;
+    private volatile PermissionsConfig config;
     private final Path file;
     private final Map<String, Set<String>> grants = new TreeMap<>();
 
     ProxyPermissions(PermissionsConfig config, Path file) {
         this.config = config == null ? PermissionsConfig.defaults() : config;
         this.file = file;
+    }
+
+    public void reconfigure(PermissionsConfig next) {
+        this.config = next == null ? PermissionsConfig.defaults() : next;
     }
 
     /** An in-memory instance with nothing persisted, for tests and for the config-only path. */
