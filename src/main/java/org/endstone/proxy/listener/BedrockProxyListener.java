@@ -254,14 +254,16 @@ public final class BedrockProxyListener {
         if (configPath == null || directory == null || connector == null) {
             return "Reload is not available on this proxy.";
         }
+        ProxyConfig previous = appliedConfig;
         ProxyConfig next;
+        ProxyConfig applied;
         try {
             next = ProxyConfig.load(configPath);
+            applied = previous.withBackendSettings(next);
+            new BackendDirectory(applied.backends(), applied.backend().name(), applied.hubBackendName());
         } catch (IOException | RuntimeException exception) {
             return "Reload failed, nothing changed: " + exception.getMessage();
         }
-        ProxyConfig previous = appliedConfig;
-        ProxyConfig applied = previous.withBackendSettings(next);
         directory.replace(applied.backends(), applied.backend().name(), applied.hubBackendName());
         permissions.reconfigure(applied.permissions());
         connector.reconfigure(applied.policy(), applied.backendProtocol());
