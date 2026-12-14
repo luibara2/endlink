@@ -46,7 +46,10 @@ public final class ProxyConnection {
     private LoginPacket backendLogin;
     private final ProxyResourcePackRegistry proxyResourcePackRegistry;
     private final BackendPackCache backendPackCache;
-    private final CrossBackendPalette crossBackendPalette;
+    private CrossBackendPalette crossBackendPalette;
+    private volatile ProxyConnection splitScreenHost;
+    private volatile boolean switchedBackend;
+    private final java.util.List<ProxyConnection> splitScreenGuests = new java.util.concurrent.CopyOnWriteArrayList<>();
     private Boolean clientBlockIdsHashed;
     private boolean clientRequestsSubChunks;
     private final ClientWorldState clientWorldState = new ClientWorldState(this::clientPlayerRuntimeEntityId);
@@ -298,6 +301,31 @@ public final class ProxyConnection {
      * This player's cross-backend item and entity registries. Decided at login and unchangeable
      * afterwards, because that is when Bedrock reads them; see {@link CrossBackendPalette}.
      */
+    public void joinSplitScreen(ProxyConnection host) {
+        splitScreenHost = host;
+        crossBackendPalette = host.crossBackendPalette;
+        host.splitScreenGuests.add(this);
+    }
+
+    public void leaveSplitScreen() {
+        ProxyConnection host = splitScreenHost;
+        if (host != null) {
+            host.splitScreenGuests.remove(this);
+        }
+    }
+
+    public boolean hasSwitchedBackend() {
+        return switchedBackend;
+    }
+
+    public ProxyConnection splitScreenHost() {
+        return splitScreenHost;
+    }
+
+    public java.util.List<ProxyConnection> splitScreenGuests() {
+        return splitScreenGuests;
+    }
+
     public CrossBackendPalette crossBackendPalette() {
         return crossBackendPalette;
     }
@@ -496,6 +524,7 @@ public final class ProxyConnection {
     }
 
     public BackendSession replaceBackend(String backendName, BackendSession backend) {
+        switchedBackend = true;
         if (backendName == null || backendName.isBlank()) {
             throw new IllegalArgumentException("backendName cannot be blank");
         }

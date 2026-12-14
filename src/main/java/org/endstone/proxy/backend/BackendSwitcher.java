@@ -33,6 +33,11 @@ public final class BackendSwitcher {
             sendMessage(connection, "You are already connected to " + backend.name() + ".");
             return false;
         }
+        ProxyConnection host = connection.splitScreenHost();
+        if (host != null && !backend.name().equalsIgnoreCase(String.valueOf(host.backendName()))) {
+            sendMessage(connection, "Only the first player can change server. You follow them.");
+            return false;
+        }
         org.endstone.proxy.maintenance.BackendMaintenance maintenance =
                 org.endstone.proxy.maintenance.BackendMaintenance.current();
         if (!maintenance.mayEnter(connection, backend.name())) {
@@ -48,6 +53,10 @@ public final class BackendSwitcher {
         // switch lock must be released here rather than by an attempt that never runs.
         if (backendConnector.needsReconnectToReach(connection, backend)) {
             connection.finishBackendSwitch();
+            if (host != null) {
+                connection.clientSession().disconnect("Join again to follow the first player");
+                return false;
+            }
             return backendConnector.reconnectTo(connection, backend);
         }
 

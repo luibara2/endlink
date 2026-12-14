@@ -590,7 +590,7 @@ public final class BedrockProxyListener {
                 .awaitUninterruptibly();
     }
 
-    private BedrockServerInitializer serverInitializer(
+    BedrockServerInitializer serverInitializer(
             TrustedListenerSpec trusted,
             BackendConnector backendConnector,
             OfflineLoginForge offlineLoginForge,
@@ -606,6 +606,38 @@ public final class BedrockProxyListener {
             @Override
             protected void initSession(org.cloudburstmc.protocol.bedrock.BedrockServerSession session) {
                 ListenerSession listenerSession = (ListenerSession) session;
+                ClientLoginAuthenticator authenticator = new ClientLoginAuthenticator(
+                        security.requireXuid(),
+                        trusted != null,
+                        trusted != null ? trusted.loginSecret() : null,
+                        trusted != null ? trusted.namePrefix() : ""
+                );
+                if (session.isSubClient()) {
+                    ListenerSession host = sessions.stream()
+                            .filter(other -> other.getPeer() == session.getPeer() && !other.isSubClient())
+                            .findFirst()
+                            .orElse(null);
+                    listenerSession.setThrottled(false);
+                    if (host != null) {
+                        listenerSession.setClientCodec(host.clientCodec());
+                    }
+                    sessions.add(listenerSession);
+                    listenerSession.setPacketHandler(new SplitScreenLogin(listenerSession, host,
+                            new SplitScreenLogin.Services(
+                                    config.policy().join().splitScreen(),
+                                    authenticator,
+                                    offlineLoginForge,
+                                    backendConnector,
+                                    () -> runtimeBackendDirectory,
+                                    connectedPlayers,
+                                    BedrockProxyListener.this::onPlayerRosterChanged,
+                                    BedrockProxyListener.this.loginGate,
+                                    resourcePackRegistry,
+                                    backendPaletteStore,
+                                    backendPackCache
+                            )));
+                    return;
+                }
                 // Before anything else: RAK_MAX_CONNECTIONS is one pool shared by every
                 // address, so an unthrottled host can hold all of it. Closing the channel
                 // rather than sending a disconnect is deliberate — no codec has been
@@ -640,12 +672,7 @@ public final class BedrockProxyListener {
                                 config.compressionThreshold()
                         ),
                         backendConnector,
-                        new ClientLoginAuthenticator(
-                                security.requireXuid(),
-                                trusted != null,
-                                trusted != null ? trusted.loginSecret() : null,
-                                trusted != null ? trusted.namePrefix() : ""
-                        ),
+                        authenticator,
                         offlineLoginForge,
                         connectedPlayers,
                         BedrockProxyListener.this::onPlayerRosterChanged,

@@ -16,8 +16,9 @@ import java.util.Properties;
  *                            backend that is <em>down</em> fails fast, but one that is
  *                            <em>restarting</em> may refuse a connection a second before it would
  *                            have accepted it
+ * @param splitScreen         whether extra split screen players on one console may join
  */
-public record JoinConfig(List<String> tryOrder, int attemptsPerBackend) {
+public record JoinConfig(List<String> tryOrder, int attemptsPerBackend, boolean splitScreen) {
     public JoinConfig {
         if (tryOrder == null) {
             throw new IllegalArgumentException("tryOrder cannot be null");
@@ -26,6 +27,10 @@ public record JoinConfig(List<String> tryOrder, int attemptsPerBackend) {
             throw new IllegalArgumentException("attemptsPerBackend must be positive");
         }
         tryOrder = List.copyOf(tryOrder);
+    }
+
+    public JoinConfig(List<String> tryOrder, int attemptsPerBackend) {
+        this(tryOrder, attemptsPerBackend, true);
     }
 
     public static JoinConfig defaults() {
@@ -48,7 +53,9 @@ public record JoinConfig(List<String> tryOrder, int attemptsPerBackend) {
                 tryOrder,
                 attempts == null || attempts.isBlank()
                         ? 1
-                        : Math.max(1, Integer.parseInt(ConfigValues.stripInlineComment(attempts)))
+                        : Math.max(1, Integer.parseInt(ConfigValues.stripInlineComment(attempts))),
+                !"false".equalsIgnoreCase(
+                        ConfigValues.stripInlineComment(properties.getProperty("join.splitScreen", "true")))
         );
     }
 }

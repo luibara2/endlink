@@ -244,7 +244,7 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
             this.tickFuture = null;
         }
 
-        for (BedrockSession session : this.sessions.values())
+        for (BedrockSession session : new java.util.ArrayList<>(this.sessions.values()))
             try {
                 session.onClose();
             } catch (Exception e) {

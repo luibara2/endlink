@@ -637,6 +637,16 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             }
             return PacketSignal.HANDLED;
         }
+        if (connection.splitScreenHost() != null) {
+            if (packet instanceof ResourcePacksInfoPacket) {
+                sendPackResponse(ResourcePackClientResponsePacket.Status.HAVE_ALL_PACKS);
+                return PacketSignal.HANDLED;
+            }
+            if (packet instanceof ResourcePackStackPacket) {
+                sendPackResponse(ResourcePackClientResponsePacket.Status.COMPLETED);
+                return PacketSignal.HANDLED;
+            }
+        }
         if (backend == connection.pendingBackend() && acknowledgePendingSwitchLoginPacket(packet)) {
             return PacketSignal.HANDLED;
         }
@@ -3134,6 +3144,11 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
      *
      * @return true when the packet has been fully handled and must not be forwarded
      */
+    private boolean isJoiningSplitScreenGuest() {
+        return connection.splitScreenHost() != null && !connection.hasSwitchedBackend()
+                && backend != connection.pendingBackend();
+    }
+
     private boolean handleCrossBackendPalette(BedrockPacket packet, long traceSequence) {
         CrossBackendPalette palette = connection.crossBackendPalette();
         if (packet instanceof StartGamePacket startGame) {
@@ -3162,6 +3177,11 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             if (firstBackend) {
                 return false;
             }
+            if (isJoiningSplitScreenGuest()) {
+                itemComponent.getItems().clear();
+                itemComponent.getItems().addAll(palette.clientItems());
+                return false;
+            }
             if (connection.isPacketTraceActive()) {
                 System.out.printf(
                         "Suppressed clientbound #%d item registry from backend %s: the client's registry was "
@@ -3174,6 +3194,10 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (packet instanceof AvailableEntityIdentifiersPacket entityIdentifiers) {
             palette.store().learnEntityIdentifiers(backendName, entityIdentifiers.getIdentifiers());
             if (palette.clientEntityIdentifiers() != null) {
+                if (isJoiningSplitScreenGuest()) {
+                    entityIdentifiers.setIdentifiers(palette.clientEntityIdentifiers());
+                    return false;
+                }
                 return true;
             }
             entityIdentifiers.setIdentifiers(
@@ -3185,7 +3209,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             palette.store().learnEntityProperty(backendName, entityProperty.getData());
             // One list per entity type is all the client keeps; a second backend's copy of the same
             // type is noise, and a type it has already been told about must not be re-sent.
-            return !palette.markEntityPropertySent(entityProperty.getData());
+            return !palette.markEntityPropertySent(entityProperty.getData()) && !isJoiningSplitScreenGuest();
         }
         return false;
     }
@@ -3949,7 +3973,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         if (failover == null) {
             return false;
         }
-        if (relayEarlyKick(packet)) {
+        if (connection.splitScreenHost() == null && relayEarlyKick(packet)) {
             return true;
         }
         CharSequence reason;

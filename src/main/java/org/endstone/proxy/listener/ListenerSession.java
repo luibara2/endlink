@@ -6,6 +6,7 @@ import org.cloudburstmc.protocol.bedrock.BedrockServerSession;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
+import org.cloudburstmc.protocol.bedrock.packet.DisconnectPacket;
 import org.endstone.proxy.backend.ProxyConnection;
 import org.endstone.proxy.session.ProxyClientSession;
 import org.endstone.proxy.session.ProxySessionProfile;
@@ -89,7 +90,35 @@ public final class ListenerSession extends BedrockServerSession implements Proxy
     }
 
     @Override
+    public void disconnect(CharSequence reason, boolean hideReason) {
+        super.disconnect(reason, hideReason);
+        if (isSubClient()) {
+            executor().execute(() -> leave(reason == null ? "disconnect.disconnected" : reason));
+        }
+    }
+
+    @Override
+    public void close(CharSequence reason) {
+        if (isSubClient()) {
+            leave(reason);
+        } else {
+            super.close(reason);
+        }
+    }
+
+    private void leave(CharSequence reason) {
+        if (isConnected()) {
+            setDisconnectReason(reason);
+            onClose();
+        }
+    }
+
+    @Override
     protected void onPacket(BedrockPacketWrapper wrapper) {
+        if (isSubClient() && wrapper.getPacket() instanceof DisconnectPacket) {
+            leave("disconnect.quit");
+            return;
+        }
         currentInboundPacket = wrapper;
         try {
             super.onPacket(wrapper);
@@ -120,6 +149,7 @@ public final class ListenerSession extends BedrockServerSession implements Proxy
         }
         super.onClose();
         if (proxyConnection != null) {
+            proxyConnection.leaveSplitScreen();
             proxyConnection.closeBackend(getDisconnectReason());
         }
         closeListener.accept(this);

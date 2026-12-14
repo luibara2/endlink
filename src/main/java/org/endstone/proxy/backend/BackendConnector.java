@@ -490,6 +490,9 @@ public final class BackendConnector {
                     }
                     sendMessage(connection, "Connected to " + backendConfig.name() + ".");
                     completion.complete(null);
+                    for (ProxyConnection guest : connection.splitScreenGuests()) {
+                        switcher.switchBackend(guest, backendConfig);
+                    }
                 }
 
                 @Override
