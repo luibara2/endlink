@@ -4,6 +4,7 @@ import io.netty.bootstrap.Bootstrap;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelFactory;
 import io.netty.channel.ChannelFuture;
+import io.netty.channel.EventLoop;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.socket.nio.NioDatagramChannel;
 import org.cloudburstmc.netty.channel.nethernet.config.NetherChannelOption;
@@ -585,6 +586,7 @@ public final class BackendConnector {
             guardedActivation.onFailure(null, exception);
             throw exception;
         }
+        long connectStartedAtNanos = System.nanoTime();
         ChannelFuture future = bootstrap
                 .handler(new BedrockClientInitializer() {
                     @Override
@@ -673,6 +675,14 @@ public final class BackendConnector {
                 .awaitUninterruptibly();
 
         if (!future.isSuccess()) {
+            System.out.printf(
+                    "Could not open a %s connection to backend %s at %s after %dms: %s%n",
+                    transport.configName(),
+                    backendConfig.name(),
+                    backendConfig.address(),
+                    (System.nanoTime() - connectStartedAtNanos) / 1_000_000L,
+                    causeChain(future.cause())
+            );
             transportResolver.forget(backendConfig);
             BackendSession backend = createdSession.get();
             connection.abandonBackend(backend, "Backend connection failed");
@@ -690,15 +700,18 @@ public final class BackendConnector {
             throw new IllegalStateException("Unable to connect to backend " + target, future.cause());
         }
 
-        BackendSession backend = createdSession.get();
-        if (backend == null) {
-            backend = future.channel().eventLoop().submit(createdSession::get).syncUninterruptibly().getNow();
-        }
+        BackendSession backend = settledSession(future.channel().eventLoop(), createdSession);
         if (backend == null) {
             throw new IllegalStateException("Connected to backend " + backendConfig.address() + " without creating a Bedrock session");
         }
         if (!connection.isTrackedBackend(backend)) {
             boolean clientStillConnected = connection.clientSession().isConnected();
+            System.out.printf(
+                    "Backend %s session was dropped while connecting: clientConnected=%s backendConnected=%s.%n",
+                    backendConfig.name(),
+                    clientStillConnected,
+                    backend.isConnected()
+            );
             connection.abandonBackend(backend, "Client disconnected while connecting to backend");
             if (clientStillConnected) {
                 guardedActivation.onFailure(
@@ -712,6 +725,21 @@ public final class BackendConnector {
         RequestNetworkSettingsPacket request = new RequestNetworkSettingsPacket();
         request.setProtocolVersion(connection.sessionProfile().backendCodec().getProtocolVersion());
         backend.sendPacketImmediately(request);
+    }
+
+    static <T> T settledSession(EventLoop eventLoop, AtomicReference<T> createdSession) {
+        return eventLoop.submit(createdSession::get).syncUninterruptibly().getNow();
+    }
+
+    static String causeChain(Throwable cause) {
+        StringBuilder chain = new StringBuilder();
+        for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (depth > 0) {
+                chain.append(" <- ");
+            }
+            chain.append(cause);
+        }
+        return chain.isEmpty() ? "no cause reported" : chain.toString();
     }
 
     private void configureTransport(Bootstrap bootstrap, BackendTransport transport, ProxyConnection connection) {
