@@ -248,6 +248,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                             connection.backendName()
                     );
                 }
+                switchReset.noteClientAck(connection, "dimension-change-success");
                 switchReset.handleDimensionChangeSuccess(connection);
                 return PacketSignal.HANDLED;
             }
@@ -276,6 +277,11 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
             if (packet instanceof SubChunkRequestPacket request) {
                 switchReset.handleTargetWorldRequest(connection, request.getDimension());
             }
+        } else if (packet instanceof ServerboundLoadingScreenPacket late) {
+            connection.logLateSwitchAck("loading-screen " + late.getType() + " id=" + late.getLoadingScreenId());
+        } else if (packet instanceof PlayerActionPacket action
+                && action.getAction() == PlayerActionType.DIMENSION_CHANGE_SUCCESS) {
+            connection.logLateSwitchAck("dimension-change-success");
         }
 
         // In cross-protocol mode, intercept ServerboundLoadingScreenPacket after the initial

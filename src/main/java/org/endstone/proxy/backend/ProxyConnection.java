@@ -88,6 +88,8 @@ public final class ProxyConnection {
     private int playerDimensionId;
     private BackendSwitchReset backendSwitchReset;
     private long packetTraceUntilNanos;
+    private String lateSwitchAckBackend;
+    private long lateSwitchAckSinceNanos;
     private final long createdAtNanos = System.nanoTime();
     /** Null until the backend's pack list has been merged; see {@link #isProxyServedPack}. */
     private Set<UUID> proxyServedPacks;
@@ -1417,6 +1419,28 @@ public final class ProxyConnection {
             return;
         }
         packetTraceUntilNanos = System.nanoTime() + (millis * 1_000_000L);
+    }
+
+    String playerName() {
+        return clientLogin == null ? "unknown" : clientLogin.authData().displayName();
+    }
+
+    synchronized void watchLateSwitchAcks(String backendName) {
+        lateSwitchAckBackend = backendName;
+        lateSwitchAckSinceNanos = System.nanoTime();
+    }
+
+    synchronized void logLateSwitchAck(String ack) {
+        if (lateSwitchAckBackend == null) {
+            return;
+        }
+        long millis = (System.nanoTime() - lateSwitchAckSinceNanos) / 1_000_000L;
+        if (millis > 60_000L) {
+            lateSwitchAckBackend = null;
+            return;
+        }
+        System.out.printf("Late switch ack from %s after forced switch to %s: %s, %d ms late.%n",
+                playerName(), lateSwitchAckBackend, ack, millis);
     }
 
     public boolean isPacketTraceActive() {

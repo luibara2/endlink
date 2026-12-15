@@ -54,6 +54,10 @@ public final class BackendSwitchReset {
     private final BackendSwitchInputState inputState;
 
     private Phase phase = Phase.AWAITING_FIRST_ACK;
+    private final long startedAtNanos = System.nanoTime();
+    private long phaseStartedAtNanos = startedAtNanos;
+    private int loadingScreenId;
+    private boolean timedOut;
 
     private BackendSwitchReset(
             BackendSession backend,
@@ -124,6 +128,8 @@ public final class BackendSwitchReset {
         connection.clientSession().sendPacket(reset.inputState.clearSource(firstPosition));
         reset.injectPosition(connection, firstPosition);
         reset.injectDimensionChange(connection, firstDimension, firstPosition, true);
+        reset.log(connection, "started, loadingScreenId=" + reset.loadingScreenId
+                + " steps=" + (needsFakeDimension ? 2 : 1));
         reset.scheduleAckFallback(connection);
         if (connection.isPacketTraceActive()) {
             System.out.printf(
@@ -181,6 +187,8 @@ public final class BackendSwitchReset {
                 phase = Phase.AWAITING_SECOND_ACK;
                 injectPosition(connection, targetPosition.add(-2000, 0, -2000));
                 injectDimensionChange(connection, targetDimension, targetPosition, true);
+                phaseStartedAtNanos = System.nanoTime();
+                log(connection, "second step sent, loadingScreenId=" + loadingScreenId);
                 scheduleAckFallback(connection);
                 if (connection.isPacketTraceActive()) {
                     System.out.printf(
@@ -202,6 +210,7 @@ public final class BackendSwitchReset {
     }
 
     public boolean handleLoadingScreen(ProxyConnection connection, ServerboundLoadingScreenPacket packet) {
+        noteClientAck(connection, "loading-screen " + packet.getType() + " id=" + packet.getLoadingScreenId());
         if (packet.getType() != org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN) {
             return true;
         }
@@ -229,6 +238,7 @@ public final class BackendSwitchReset {
                     dimension
             );
         }
+        noteClientAck(connection, "target-world subchunk request");
         complete(connection);
         return true;
     }
@@ -264,6 +274,10 @@ public final class BackendSwitchReset {
         }
         phase = Phase.COMPLETE;
         connection.clearBackendSwitchReset(this);
+        log(connection, "completed after " + millisSince(startedAtNanos) + " ms, timedOut=" + timedOut);
+        if (timedOut) {
+            connection.watchLateSwitchAcks(backendName);
+        }
         connection.setPlayerDimensionId(targetDimension);
         // Mark the player as fully initialized so cross-protocol entity suppression
         // (e.g. AddItemEntityPacket) stops after the switch reset completes. Without
@@ -430,7 +444,8 @@ public final class BackendSwitchReset {
         change.setDimension(dimension);
         change.setPosition(position);
         change.setRespawn(true);
-        change.setLoadingScreenId(LOADING_SCREEN_IDS.getAndIncrement());
+        loadingScreenId = LOADING_SCREEN_IDS.getAndIncrement();
+        change.setLoadingScreenId(loadingScreenId);
         connection.clientSession().sendPacket(change);
 
         if (chunks) {
@@ -448,17 +463,40 @@ public final class BackendSwitchReset {
     }
 
     private void scheduleAckFallback(ProxyConnection connection) {
-        connection.clientSession().executor().schedule(() -> {
-            if (!isActive()) {
-                return;
-            }
-            System.out.printf(
-                    "WARNING: Backend switch reset ack fallback for %s: phase=%s.%n",
-                    backendName,
-                    phase
-            );
-            handleDimensionChangeSuccess(connection);
-        }, ACK_FALLBACK_MILLIS, TimeUnit.MILLISECONDS);
+        Phase scheduledFor = phase;
+        connection.clientSession().executor().schedule(
+                () -> onAckTimeout(connection, scheduledFor == Phase.AWAITING_SECOND_ACK),
+                ACK_FALLBACK_MILLIS,
+                TimeUnit.MILLISECONDS
+        );
+    }
+
+    synchronized void onAckTimeout(ProxyConnection connection, boolean secondStep) {
+        if (phase != (secondStep ? Phase.AWAITING_SECOND_ACK : Phase.AWAITING_FIRST_ACK)) {
+            return;
+        }
+        timedOut = true;
+        System.out.printf(
+                "WARNING: Backend switch reset ack fallback for %s: phase=%s player=%s.%n",
+                backendName,
+                phase,
+                connection.playerName()
+        );
+        handleDimensionChangeSuccess(connection);
+    }
+
+    synchronized void noteClientAck(ProxyConnection connection, String ack) {
+        if (phase != Phase.COMPLETE) {
+            log(connection, "client sent " + ack + " in " + phase + " after " + millisSince(phaseStartedAtNanos) + " ms");
+        }
+    }
+
+    private void log(ProxyConnection connection, String event) {
+        System.out.printf("Switch reset for %s to %s: %s.%n", connection.playerName(), backendName, event);
+    }
+
+    private static long millisSince(long nanos) {
+        return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - nanos);
     }
 
     private static void injectChunkPublisherUpdate(ProxyConnection connection, Vector3f position) {

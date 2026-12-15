@@ -25,6 +25,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Where a backend switch leaves the player when the backend places them during the reset.
@@ -92,6 +93,33 @@ final class BackendSwitchResetPositionTest {
         reset.rememberBackendPosition(connection, Vector3f.from(5f, 5f, 5f), null, "move");
 
         assertEquals(List.of(), client.sent);
+    }
+
+    @Test
+    void theFirstStepTimeoutDoesNotCutTheSecondStepShort() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        reset.handleDimensionChangeSuccess(connection);
+
+        reset.onAckTimeout(connection, false);
+        assertTrue(reset.isActive());
+
+        reset.onAckTimeout(connection, true);
+        assertFalse(reset.isActive());
+    }
+
+    @Test
+    void aClientThatNeverAcknowledgesIsMovedThroughBothSteps() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+
+        reset.onAckTimeout(connection, false);
+        assertTrue(reset.isActive());
+        reset.onAckTimeout(connection, true);
+
+        assertFalse(reset.isActive());
     }
 
     private final java.util.Map<RecordingClient, ProxyConnection> connections = new java.util.HashMap<>();
