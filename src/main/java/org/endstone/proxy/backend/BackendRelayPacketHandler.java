@@ -617,7 +617,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                     backendName, connection.clientLogin().authData().displayName(), text);
             return PacketSignal.HANDLED;
         }
-        if (connection.pendingBackend() != null && backend == connection.backend()) {
+        if (connection.pendingBackend() != null && backend == connection.backend() && !oldBackendStillRelays()) {
             if (connection.isPacketTraceActive()) {
                 System.out.printf(
                         "Dropping old-backend packet from %s during pending switch: %s.%n",
@@ -4208,6 +4208,14 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             }
             connection.clientSession().disconnect(reason);
         }
+    }
+
+    private boolean oldBackendStillRelays() {
+        var profile = connection.sessionProfile();
+        var codec = backend.getCodec();
+        return profile != null
+                && codec != null
+                && codec.getProtocolVersion() == profile.backendCodec().getProtocolVersion();
     }
 
     private boolean isCurrentBackend() {
