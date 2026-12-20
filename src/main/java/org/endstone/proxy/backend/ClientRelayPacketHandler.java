@@ -50,6 +50,7 @@ import org.cloudburstmc.protocol.bedrock.packet.PlayerAuthInputPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackChunkRequestPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ResourcePackClientResponsePacket;
 import org.cloudburstmc.protocol.bedrock.packet.RequestChunkRadiusPacket;
+import org.endstone.proxy.listener.ListenerSession;
 import org.endstone.proxy.resource.ProxyResourcePackRegistry;
 import org.cloudburstmc.protocol.bedrock.packet.RespawnPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket;
@@ -478,7 +479,8 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
      * normal translated path remains the fallback for genuinely different protocol formats.</p>
      */
     private boolean relayOriginalItemStackRequest(BackendSession backend, long traceSequence) {
-        if (backend == null || connection.sessionProfile() == null) {
+        ListenerSession listener = connection.client();
+        if (backend == null || listener == null || connection.sessionProfile() == null) {
             return false;
         }
         int clientProtocol = connection.sessionProfile().clientCodec().getProtocolVersion();
@@ -498,7 +500,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
         }
 
         UnknownPacket rawRequest = copyOriginalPayload(
-                connection.client().currentInboundPacket(),
+                listener.currentInboundPacket(),
                 clientPacketId
         );
         if (rawRequest == null) {
@@ -513,7 +515,7 @@ public final class ClientRelayPacketHandler implements BedrockPacketHandler {
                     traceSequence,
                     connection.elapsedMillis(),
                     connection.backendName(),
-                    connection.client().isConnected(),
+                    listener.isConnected(),
                     backend.isConnected()
             );
         }

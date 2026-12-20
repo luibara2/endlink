@@ -2933,7 +2933,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             loggedStairSeam = true;
             System.out.printf(
                     "Stair corner seams for %s: %d sub-chunk(s) with stairs, %d block(s) corrected.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     stairSeams.remembered(),
                     stairSeams.corrected());
         }
@@ -2942,7 +2942,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             System.out.printf(
                     "Block join seams for %s: %d sub-chunk(s) with fences, panes or bars, "
                             + "%d block(s) corrected.%n",
-                    connection.client().getSocketAddress(),
+                    connection.clientSession().getSocketAddress(),
                     blockJoinSeams.remembered(),
                     blockJoinSeams.corrected());
             var census = ModernClientTo2169Translator.blocks().blockJoins().census();
@@ -3005,7 +3005,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         update.setDefinition(() -> runtimeId);
         update.setDataLayer(0);
         update.getFlags().addAll(UpdateBlockPacket.FLAG_ALL);
-        connection.client().sendPacket(update);
+        connection.clientSession().sendPacket(update);
     }
 
     private void syncDefinitionState(BedrockPacket packet) {
