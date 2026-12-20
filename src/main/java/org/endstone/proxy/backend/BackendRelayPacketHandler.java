@@ -12,6 +12,9 @@ import org.cloudburstmc.math.vector.Vector3i;
 import org.cloudburstmc.protocol.bedrock.data.ServerConfigurationJoinInfo;
 import org.cloudburstmc.protocol.bedrock.data.SoundEvent;
 import org.cloudburstmc.protocol.bedrock.data.SubChunkData;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataMap;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataType;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.data.entity.EntityEventType;
 import org.cloudburstmc.protocol.bedrock.packet.AddEntityPacket;
@@ -135,6 +138,8 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 public final class BackendRelayPacketHandler implements BedrockPacketHandler {
+    private static final java.util.List<EntityDataType<Long>> ENTITY_REFERENCES = java.util.List.of(
+            EntityDataTypes.LEASH_HOLDER, EntityDataTypes.OWNER_EID, EntityDataTypes.TARGET_EID);
     private static final int COMMAND_OUTPUT_PACKET_ID = CanonicalProtocol.V1_21_130.codec()
             .getPacketDefinition(CommandOutputPacket.class)
             .getId();
@@ -3658,6 +3663,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             moveEntity.setRuntimeEntityId(toClientRuntime(moveEntity.getRuntimeEntityId(), false));
         } else if (packet instanceof SetEntityDataPacket entityData) {
             entityData.setRuntimeEntityId(toClientRuntime(entityData.getRuntimeEntityId(), false));
+            rewriteEntityReferences(entityData.getMetadata());
         } else if (packet instanceof SetEntityMotionPacket entityMotion) {
             entityMotion.setRuntimeEntityId(toClientRuntime(entityMotion.getRuntimeEntityId(), false));
         } else if (packet instanceof UpdateBlockSyncedPacket blockSynced) {
@@ -3688,6 +3694,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             addEntity.setRuntimeEntityId(connection.registerEntityRuntimeMapping(
                     addEntity.getUniqueEntityId(), addEntity.getRuntimeEntityId()));
             addEntity.setEntityLinks(rewriteLinks(addEntity.getEntityLinks()));
+            rewriteEntityReferences(addEntity.getMetadata());
         } else if (packet instanceof AddItemEntityPacket addItem) {
             addItem.setRuntimeEntityId(connection.registerEntityRuntimeMapping(
                     addItem.getUniqueEntityId(), addItem.getRuntimeEntityId()));
@@ -3931,6 +3938,18 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
             );
         }
         return clientUniqueEntityId;
+    }
+
+    private void rewriteEntityReferences(EntityDataMap metadata) {
+        if (metadata == null) {
+            return;
+        }
+        for (EntityDataType<Long> type : ENTITY_REFERENCES) {
+            Long referenced = metadata.get(type);
+            if (referenced != null) {
+                metadata.put(type, Long.valueOf(toClientUnique(referenced)));
+            }
+        }
     }
 
     private java.util.List<EntityLinkData> rewriteLinks(java.util.List<EntityLinkData> links) {

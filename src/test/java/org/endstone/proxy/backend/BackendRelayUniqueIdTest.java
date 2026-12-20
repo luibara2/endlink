@@ -4,6 +4,8 @@ import org.cloudburstmc.protocol.bedrock.data.entity.EntityLinkData;
 import org.cloudburstmc.protocol.bedrock.packet.BossEventPacket;
 import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
 import org.cloudburstmc.protocol.bedrock.packet.MobEffectPacket;
+import org.cloudburstmc.protocol.bedrock.data.entity.EntityDataTypes;
+import org.cloudburstmc.protocol.bedrock.packet.SetEntityDataPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SetEntityLinkPacket;
 import org.endstone.proxy.auth.AuthData;
 import org.endstone.proxy.auth.ClientLogin;
@@ -67,6 +69,19 @@ final class BackendRelayUniqueIdTest {
         assertEquals(CLIENT_PLAYER_ID, linkPacket.getEntityLink().getTo());
         assertEquals(EntityLinkData.Type.RIDER, linkPacket.getEntityLink().getType());
         assertEquals(0.25f, linkPacket.getEntityLink().getVehicleAngularVelocity());
+    }
+
+    @Test
+    void rewritesTheLocalPlayerWhereEntityDataNamesThem() {
+        SetEntityDataPacket entityData = new SetEntityDataPacket();
+        entityData.setRuntimeEntityId(4_242L);
+        entityData.getMetadata().put(EntityDataTypes.LEASH_HOLDER, BACKEND_PLAYER_ID);
+        entityData.getMetadata().put(EntityDataTypes.OWNER_EID, 50_000L);
+
+        handlerAfterSwitch().rewriteClientboundRuntimeIds(entityData);
+
+        assertEquals(CLIENT_PLAYER_ID, entityData.getMetadata().get(EntityDataTypes.LEASH_HOLDER));
+        assertEquals(50_000L, entityData.getMetadata().get(EntityDataTypes.OWNER_EID));
     }
 
     @Test
