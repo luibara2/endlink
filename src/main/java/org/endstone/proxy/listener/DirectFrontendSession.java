@@ -166,6 +166,7 @@ final class DirectFrontendSession implements ProxyClientSession, FrontendConnect
     private void dispatchInbound(BedrockPacketHandler handler, BedrockPacket packet) {
         Throwable failure = null;
         try {
+            FrontendItemIds.translate(packet, codecHelper.getItemDefinitions());
             handler.handlePacket(packet);
         } catch (Throwable throwable) {
             failure = throwable;

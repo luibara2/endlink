@@ -11,6 +11,11 @@ import org.endstone.proxy.frontend.FrontendDescriptor;
 import org.endstone.proxy.frontend.FrontendOpenRequest;
 import org.endstone.proxy.frontend.FrontendTransport;
 import org.endstone.proxy.protocol.CanonicalProtocol;
+import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.definitions.SimpleItemDefinition;
+import org.cloudburstmc.protocol.bedrock.data.inventory.ItemData;
+import org.cloudburstmc.protocol.bedrock.packet.MobEquipmentPacket;
+import org.endstone.proxy.palette.ItemPaletteMapping;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -186,6 +191,32 @@ final class DirectFrontendSessionTest {
         assertTrue(disconnected.await(2, TimeUnit.SECONDS));
         assertEquals(0, packet.refCnt());
         assertFalse(session.isOpen());
+    }
+
+    @Test
+    void itemsFromAFrontendAreRenumberedForTheCurrentBackend() throws Exception {
+        CountDownLatch handled = new CountDownLatch(1);
+        DirectFrontendSession session = session(new ReleasingTransport(new CountDownLatch(0)), 4, 4);
+        ItemDefinition clientApple = new SimpleItemDefinition("minecraft:apple", 981, false);
+        ItemDefinition backendApple = new SimpleItemDefinition("minecraft:apple", 878, false);
+        session.codecHelper().setItemDefinitions(ItemPaletteMapping
+                .between(List.of(backendApple), List.of(clientApple))
+                .clientSide());
+        MobEquipmentPacket packet = new MobEquipmentPacket();
+        packet.setItem(ItemData.builder().definition(clientApple).count(5).build());
+
+        session.setPacketHandler(new BedrockPacketHandler() {
+            @Override
+            public PacketSignal handlePacket(BedrockPacket received) {
+                handled.countDown();
+                return PacketSignal.HANDLED;
+            }
+        });
+        assertTrue(session.sendToProxy(packet));
+
+        assertTrue(handled.await(2, TimeUnit.SECONDS));
+        assertEquals(878, packet.getItem().getDefinition().getRuntimeId());
+        assertEquals(5, packet.getItem().getCount());
     }
 
     private DirectFrontendSession session(FrontendTransport transport, int inbound, int outbound) {
