@@ -68,7 +68,8 @@ public final class BedrockProxyListener {
 
     private final ProxyConfig config;
     private final ProtocolRegistry protocolRegistry;
-    private final NioEventLoopGroup eventLoopGroup = new NioEventLoopGroup();
+    private final NioEventLoopGroup eventLoopGroup = new NioEventLoopGroup(
+            0, org.endstone.proxy.util.ProxyThreads.netty("nioEventLoopGroup"));
     private final ConcurrentHashMap.KeySetView<ListenerSession, Boolean> sessions = ConcurrentHashMap.newKeySet();
     private final CountDownLatch stopped = new CountDownLatch(1);
     private final PendingJoinRegistry pendingJoins;

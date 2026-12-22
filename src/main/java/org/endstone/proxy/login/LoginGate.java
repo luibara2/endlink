@@ -59,11 +59,11 @@ public final class LoginGate {
 
     private synchronized ExecutorService joinExecutor() {
         if (joinExecutor == null) {
-            joinExecutor = Executors.newSingleThreadExecutor(runnable -> {
+            joinExecutor = Executors.newSingleThreadExecutor(org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
                 Thread thread = new Thread(runnable, "endlink-addon-joins");
                 thread.setDaemon(true);
                 return thread;
-            });
+            }));
         }
         return joinExecutor;
     }

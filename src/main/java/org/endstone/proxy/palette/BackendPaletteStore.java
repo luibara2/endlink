@@ -76,11 +76,11 @@ public final class BackendPaletteStore {
     private static final long FLUSH_DELAY_MILLIS = 1000;
 
     /** One daemon thread for every store, so a write never lands on a packet thread or spawns one. */
-    private static final ScheduledExecutorService FLUSHER = Executors.newSingleThreadScheduledExecutor(runnable -> {
+    private static final ScheduledExecutorService FLUSHER = Executors.newSingleThreadScheduledExecutor(org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
         Thread thread = new Thread(runnable, "endlink-palette-cache");
         thread.setDaemon(true);
         return thread;
-    });
+    }));
 
     private final Path cacheFile;
     private final Map<String, BackendPalette> palettes = new LinkedHashMap<>();

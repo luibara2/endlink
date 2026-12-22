@@ -83,14 +83,14 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
         AtomicInteger eventThreadNumber = new AtomicInteger();
         this.frontendExecutors = new DefaultEventExecutorGroup(
                 FRONTEND_THREADS,
-                runnable -> {
+                org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
                     Thread thread = new Thread(
                             runnable,
                             "endlink-frontend-event-" + eventThreadNumber.incrementAndGet()
                     );
                     thread.setDaemon(true);
                     return thread;
-                }
+                })
         );
         AtomicInteger threadNumber = new AtomicInteger();
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
@@ -99,14 +99,14 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                 30,
                 TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(MAX_PENDING_CONNECTS),
-                runnable -> {
+                org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
                     Thread thread = new Thread(
                             runnable,
                             "endlink-frontend-connect-" + threadNumber.incrementAndGet()
                     );
                     thread.setDaemon(true);
                     return thread;
-                },
+                }),
                 new ThreadPoolExecutor.AbortPolicy()
         );
         executor.allowCoreThreadTimeOut(true);

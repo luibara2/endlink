@@ -394,11 +394,11 @@ public final class PluginManager {
     private void watchForLeak(String name, ClassLoader loader) {
         java.lang.ref.WeakReference<ClassLoader> reference = new java.lang.ref.WeakReference<>(loader);
         if (leakChecks == null) {
-            leakChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+            leakChecks = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
                 Thread thread = new Thread(runnable, "endlink-addon-leak-check");
                 thread.setDaemon(true);
                 return thread;
-            });
+            }));
         }
         leakChecks.schedule(() -> {
             if (reference.get() != null) {

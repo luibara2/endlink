@@ -47,11 +47,11 @@ public final class PluginHooks {
         }
         commands = Map.copyOf(byName);
         if (!playerListeners.isEmpty() && events == null) {
-            events = Executors.newSingleThreadExecutor(runnable -> {
+            events = Executors.newSingleThreadExecutor(org.endstone.proxy.util.ProxyThreads.factory(runnable -> {
                 Thread thread = new Thread(runnable, "endlink-plugin-events");
                 thread.setDaemon(true);
                 return thread;
-            });
+            }));
         }
     }
 
