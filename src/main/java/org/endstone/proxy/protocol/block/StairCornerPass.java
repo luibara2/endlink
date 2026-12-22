@@ -66,22 +66,20 @@ public final class StairCornerPass {
         }
 
         ByteBuf in = data.slice();
-        ByteBuf out = Unpooled.buffer(in.readableBytes() + 256);
-        boolean changed = false;
+        ByteBuf out = null;
+        int copied = in.readerIndex();
         try {
             for (int subChunk = 0; subChunk < subChunkCount; subChunk++) {
-                int subChunkStart = out.writerIndex();
+                int sectionStart = in.readerIndex();
                 int version = in.readUnsignedByte();
-                out.writeByte(version);
-
                 int storages;
+                int sectionY = 0;
                 switch (version) {
                     case 1 -> storages = 1;
                     case 8, 9 -> {
                         storages = in.readUnsignedByte();
-                        out.writeByte(storages);
                         if (version == 9) {
-                            out.writeByte(in.readByte());
+                            sectionY = in.readByte();
                         }
                     }
                     default -> {
@@ -96,26 +94,40 @@ public final class StairCornerPass {
                 for (int layer = 0; layer < storages; layer++) {
                     layers.add(SubChunkStorage.read(in));
                 }
-                if (!layers.isEmpty()) {
-                    SubChunkStorage blocks = layers.get(0);
-                    SubChunkStorage cornered = applyCorners(blocks, subChunk, found);
-                    if (cornered != blocks) {
-                        layers.set(0, cornered);
-                        changed = true;
+                if (layers.isEmpty()) {
+                    continue;
+                }
+                SubChunkStorage blocks = layers.get(0);
+                SubChunkStorage changed = applyCorners(blocks, subChunk, found);
+                if (changed == blocks) {
+                    continue;
+                }
+                layers.set(0, changed);
+                if (out == null) {
+                    out = Unpooled.buffer(data.readableBytes() + 256);
+                }
+                out.writeBytes(in, copied, sectionStart - copied);
+                int writtenStart = out.writerIndex();
+                out.writeByte(version);
+                if (version != 1) {
+                    out.writeByte(storages);
+                    if (version == 9) {
+                        out.writeByte(sectionY);
                     }
                 }
                 for (SubChunkStorage layer : layers) {
                     layer.write(out);
                 }
-                if (!verify(out, subChunkStart, layers, version)) {
+                if (!verify(out, writtenStart, layers, version)) {
                     return null;
                 }
+                copied = in.readerIndex();
             }
 
-            out.writeBytes(in, in.readableBytes());
-            if (!changed) {
+            if (out == null) {
                 return null;
             }
+            out.writeBytes(in, copied, in.writerIndex() - copied);
             ByteBuf result = out;
             out = null;
             return result;
@@ -168,11 +180,14 @@ public final class StairCornerPass {
                     if (layer != 0) {
                         continue;
                     }
+                    StairIndex.Stair[] stairs = index.stairsIn(blocks.palette());
+                    if (stairs == null) {
+                        continue;
+                    }
                     for (int x = 0; x < 16; x++) {
                         for (int z = 0; z < 16; z++) {
                             for (int y = 0; y < 16; y++) {
-                                StairIndex.Stair stair =
-                                        index.stairAt(blocks.blockAt(SubChunkStorage.index(x, y, z)));
+                                StairIndex.Stair stair = stairs[blocks.entryAt(SubChunkStorage.index(x, y, z))];
                                 if (stair != null) {
                                     found.accept(x, subChunk * 16 + y, z, stair,
                                             blocks.blockAt(SubChunkStorage.index(x, y, z)));
@@ -193,20 +208,27 @@ public final class StairCornerPass {
      * @return the storage with corners filled in, or the same instance when no stair needed one
      */
     private SubChunkStorage applyCorners(SubChunkStorage blocks, int sectionIndex, StairSink found) {
+        StairIndex.Stair[] stairs = index.stairsIn(blocks.palette());
+        if (stairs == null) {
+            return blocks;
+        }
         SubChunkStorage result = blocks;
-        StairLookup around = lookupOver(blocks);
+        StairLookup around = lookupOver(blocks, stairs);
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 for (int y = 0; y < 16; y++) {
                     int position = SubChunkStorage.index(x, y, z);
-                    StairIndex.Stair stair = index.stairAt(blocks.blockAt(position));
+                    StairIndex.Stair stair = stairs[blocks.entryAt(position)];
                     if (stair == null) {
                         continue;
                     }
                     StairIndex.Corner corner = cornerOf(around, stair, x, y, z);
                     int id = index.idFor(stair, corner);
-                    if (corner != StairIndex.Corner.NONE) {
-                        result = result.withBlockAt(position, id);
+                    if (corner != StairIndex.Corner.NONE && id != blocks.blockAt(position)) {
+                        if (result == blocks) {
+                            result = blocks.copy();
+                        }
+                        result.set(position, id);
                     }
                     if (found != null) {
                         found.accept(x, sectionIndex * 16 + y, z, stair, id);
@@ -267,12 +289,12 @@ public final class StairCornerPass {
      * This sub-chunk as a lookup. Anything outside the 16&times;16 footprint reads as unknown, which
      * the rule answers with the straight shape.
      */
-    private StairLookup lookupOver(SubChunkStorage blocks) {
+    private static StairLookup lookupOver(SubChunkStorage blocks, StairIndex.Stair[] stairs) {
         return (x, y, z) -> {
             if (x < 0 || x > 15 || z < 0 || z > 15) {
                 return null;
             }
-            return index.stairAt(blocks.blockAt(SubChunkStorage.index(x, y, z)));
+            return stairs[blocks.entryAt(SubChunkStorage.index(x, y, z))];
         };
     }
 

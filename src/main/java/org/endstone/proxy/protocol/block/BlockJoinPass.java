@@ -170,22 +170,20 @@ public final class BlockJoinPass {
         }
 
         ByteBuf in = data.slice();
-        ByteBuf out = Unpooled.buffer(in.readableBytes() + 256);
-        boolean changed = false;
+        ByteBuf out = null;
+        int copied = in.readerIndex();
         try {
             for (int subChunk = 0; subChunk < subChunkCount; subChunk++) {
-                int subChunkStart = out.writerIndex();
+                int sectionStart = in.readerIndex();
                 int version = in.readUnsignedByte();
-                out.writeByte(version);
-
                 int storages;
+                int sectionY = 0;
                 switch (version) {
                     case 1 -> storages = 1;
                     case 8, 9 -> {
                         storages = in.readUnsignedByte();
-                        out.writeByte(storages);
                         if (version == 9) {
-                            out.writeByte(in.readByte());
+                            sectionY = in.readByte();
                         }
                     }
                     default -> {
@@ -200,26 +198,40 @@ public final class BlockJoinPass {
                 for (int layer = 0; layer < storages; layer++) {
                     layers.add(SubChunkStorage.read(in));
                 }
-                if (!layers.isEmpty()) {
-                    SubChunkStorage blocks = layers.get(0);
-                    SubChunkStorage joined = applyArms(blocks);
-                    if (joined != blocks) {
-                        layers.set(0, joined);
-                        changed = true;
+                if (layers.isEmpty()) {
+                    continue;
+                }
+                SubChunkStorage blocks = layers.get(0);
+                SubChunkStorage changed = applyArms(blocks);
+                if (changed == blocks) {
+                    continue;
+                }
+                layers.set(0, changed);
+                if (out == null) {
+                    out = Unpooled.buffer(data.readableBytes() + 256);
+                }
+                out.writeBytes(in, copied, sectionStart - copied);
+                int writtenStart = out.writerIndex();
+                out.writeByte(version);
+                if (version != 1) {
+                    out.writeByte(storages);
+                    if (version == 9) {
+                        out.writeByte(sectionY);
                     }
                 }
                 for (SubChunkStorage layer : layers) {
                     layer.write(out);
                 }
-                if (!verify(out, subChunkStart, layers, version)) {
+                if (!verify(out, writtenStart, layers, version)) {
                     return null;
                 }
+                copied = in.readerIndex();
             }
 
-            out.writeBytes(in, in.readableBytes());
-            if (!changed) {
+            if (out == null) {
                 return null;
             }
+            out.writeBytes(in, copied, in.writerIndex() - copied);
             ByteBuf result = out;
             out = null;
             return result;
@@ -270,11 +282,15 @@ public final class BlockJoinPass {
                     if (layer != 0) {
                         continue;
                     }
+                    BlockJoinIndex.Joint[] joints = index.jointsIn(blocks.palette());
+                    if (joints == null) {
+                        continue;
+                    }
                     for (int x = 0; x < 16; x++) {
                         for (int z = 0; z < 16; z++) {
                             for (int y = 0; y < 16; y++) {
                                 int id = blocks.blockAt(SubChunkStorage.index(x, y, z));
-                                BlockJoinIndex.Joint joint = index.jointAt(id);
+                                BlockJoinIndex.Joint joint = joints[blocks.entryAt(SubChunkStorage.index(x, y, z))];
                                 if (joint != null) {
                                     found.accept(x, subChunk * 16 + y, z, joint, id);
                                 }
@@ -291,19 +307,27 @@ public final class BlockJoinPass {
 
     /** @return the storage with arms filled in, or the same instance when nothing reached anything. */
     private SubChunkStorage applyArms(SubChunkStorage blocks) {
+        BlockJoinIndex.Joint[] joints = index.jointsIn(blocks.palette());
+        if (joints == null) {
+            return blocks;
+        }
         SubChunkStorage result = blocks;
         JoinLookup around = lookupOver(blocks);
         for (int x = 0; x < 16; x++) {
             for (int z = 0; z < 16; z++) {
                 for (int y = 0; y < 16; y++) {
                     int position = SubChunkStorage.index(x, y, z);
-                    BlockJoinIndex.Joint joint = index.jointAt(blocks.blockAt(position));
+                    BlockJoinIndex.Joint joint = joints[blocks.entryAt(position)];
                     if (joint == null) {
                         continue;
                     }
                     int arms = armsOf(index, faces, around, joint, x, y, z);
-                    if (arms != BlockJoinIndex.NO_ARMS) {
-                        result = result.withBlockAt(position, index.idFor(joint, arms));
+                    int armed = index.idFor(joint, arms);
+                    if (arms != BlockJoinIndex.NO_ARMS && armed != blocks.blockAt(position)) {
+                        if (result == blocks) {
+                            result = blocks.copy();
+                        }
+                        result.set(position, armed);
                     }
                     census.saw(joint.family(), arms != BlockJoinIndex.NO_ARMS,
                             besideABlock(blocks, x, y, z));

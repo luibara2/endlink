@@ -193,6 +193,20 @@ public final class StairIndex {
         return byStairId.get(runtimeId);
     }
 
+    Stair[] stairsIn(int[] palette) {
+        Stair[] stairs = null;
+        for (int entry = 0; entry < palette.length; entry++) {
+            Stair stair = stairAt(palette[entry]);
+            if (stair != null) {
+                if (stairs == null) {
+                    stairs = new Stair[palette.length];
+                }
+                stairs[entry] = stair;
+            }
+        }
+        return stairs;
+    }
+
     /** The id for {@code stair} wearing {@code corner}. */
     public int idFor(Stair stair, Corner corner) {
         return idsByStair.get(stair).get(corner);

@@ -168,6 +168,26 @@ class StairCornerPassTest {
     }
 
     @Test
+    void aColumnWithNoStairsCostsLittleMemoryToSearch() {
+        ByteBuf column = Unpooled.buffer();
+        for (int section = 0; section < 24; section++) {
+            column.writeByte(8).writeByte(1);
+            SubChunkStorage storage = uniform(1000);
+            for (int position = 0; position < 7; position++) {
+                storage = storage.withBlockAt(position, 2000 + position);
+            }
+            storage.write(column);
+        }
+        var threads = (com.sun.management.ThreadMXBean) java.lang.management.ManagementFactory.getThreadMXBean();
+        long id = Thread.currentThread().getId();
+        PASS.collect(column, 24, (x, y, z, stair, sent) -> { });
+        long before = threads.getThreadAllocatedBytes(id);
+        assertTrue(PASS.collect(column, 24, (x, y, z, stair, sent) -> { }));
+        long used = threads.getThreadAllocatedBytes(id) - before;
+        assertTrue(used < 24 * 4096, used + " bytes for one column");
+    }
+
+    @Test
     void refusesAnUnreadablePayload() {
         assertNull(PASS.apply(null, 1));
         assertNull(PASS.apply(Unpooled.buffer(), 1));

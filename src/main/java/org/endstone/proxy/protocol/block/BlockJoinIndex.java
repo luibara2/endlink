@@ -178,6 +178,20 @@ public final class BlockJoinIndex {
         return byId.get(runtimeId);
     }
 
+    Joint[] jointsIn(int[] palette) {
+        Joint[] joints = null;
+        for (int entry = 0; entry < palette.length; entry++) {
+            Joint joint = jointAt(palette[entry]);
+            if (joint != null) {
+                if (joints == null) {
+                    joints = new Joint[palette.length];
+                }
+                joints[entry] = joint;
+            }
+        }
+        return joints;
+    }
+
     /** The id for {@code joint} reaching out on the sides named by {@code arms}. */
     public int idFor(Joint joint, int arms) {
         return idsByJoint.get(joint)[arms];

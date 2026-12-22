@@ -4,7 +4,7 @@ import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.common.util.VarInts;
 
 /**
- * One block storage layer of a sub-chunk, unpacked into a block per position.
+ * One block storage layer of a sub-chunk, kept packed the way it arrived.
  *
  * <p>{@link SubChunkPaletteRewriter} only ever rewrites palette entries, which is enough when every
  * block of a kind becomes the same new block. Stair corners are not like that: two stairs sharing a
@@ -24,17 +24,85 @@ public final class SubChunkStorage {
     /** The widths Bedrock will read, smallest first. */
     private static final int[] WIDTHS = {1, 2, 3, 4, 5, 6, 8, 16};
 
-    private final int[] positions;
-    private final int[] palette;
+    private static final int[] NO_WORDS = new int[0];
 
-    private SubChunkStorage(int[] positions, int[] palette) {
-        this.positions = positions;
+    private int bitsPerBlock;
+    private int blocksPerWord;
+    private int mask;
+    private int[] words;
+    private int[] palette;
+
+    private SubChunkStorage(int bitsPerBlock, int[] words, int[] palette) {
+        useWidth(bitsPerBlock, words);
         this.palette = palette;
+    }
+
+    private void useWidth(int bitsPerBlock, int[] words) {
+        this.bitsPerBlock = bitsPerBlock;
+        this.blocksPerWord = bitsPerBlock == 0 ? 0 : 32 / bitsPerBlock;
+        this.mask = (1 << bitsPerBlock) - 1;
+        this.words = words;
+    }
+
+    private static int wordCount(int bitsPerBlock) {
+        int blocksPerWord = 32 / bitsPerBlock;
+        return (BLOCKS + blocksPerWord - 1) / blocksPerWord;
+    }
+
+    int entryAt(int index) {
+        if (bitsPerBlock == 0) {
+            return 0;
+        }
+        int word = index / blocksPerWord;
+        return (words[word] >>> ((index - word * blocksPerWord) * bitsPerBlock)) & mask;
+    }
+
+    private static void put(int[] words, int bitsPerBlock, int index, int entry) {
+        int blocksPerWord = 32 / bitsPerBlock;
+        int word = index / blocksPerWord;
+        int shift = (index - word * blocksPerWord) * bitsPerBlock;
+        words[word] = (words[word] & ~(((1 << bitsPerBlock) - 1) << shift)) | (entry << shift);
+    }
+
+    SubChunkStorage copy() {
+        return new SubChunkStorage(bitsPerBlock, words.clone(), palette);
+    }
+
+    void set(int index, int runtimeId) {
+        if (blockAt(index) == runtimeId) {
+            return;
+        }
+        int entry = -1;
+        for (int i = 0; i < palette.length; i++) {
+            if (palette[i] == runtimeId) {
+                entry = i;
+                break;
+            }
+        }
+        if (entry < 0) {
+            entry = palette.length;
+            palette = java.util.Arrays.copyOf(palette, entry + 1);
+            palette[entry] = runtimeId;
+            if (entry > mask) {
+                widen(widthFor(palette.length));
+            }
+        }
+        put(words, bitsPerBlock, index, entry);
+    }
+
+    private void widen(int width) {
+        int[] wider = new int[wordCount(width)];
+        if (bitsPerBlock != 0) {
+            for (int index = 0; index < BLOCKS; index++) {
+                put(wider, width, index, entryAt(index));
+            }
+        }
+        useWidth(width, wider);
     }
 
     /** The block at {@code (x << 8) | (z << 4) | y}, as a network id. */
     public int blockAt(int index) {
-        return palette[positions[index]];
+        return palette[entryAt(index)];
     }
 
     public int[] palette() {
@@ -46,23 +114,9 @@ public final class SubChunkStorage {
         if (blockAt(index) == runtimeId) {
             return this;
         }
-        int entry = -1;
-        for (int i = 0; i < palette.length; i++) {
-            if (palette[i] == runtimeId) {
-                entry = i;
-                break;
-            }
-        }
-        int[] newPalette = palette;
-        if (entry < 0) {
-            newPalette = new int[palette.length + 1];
-            System.arraycopy(palette, 0, newPalette, 0, palette.length);
-            newPalette[palette.length] = runtimeId;
-            entry = palette.length;
-        }
-        int[] newPositions = positions.clone();
-        newPositions[index] = entry;
-        return new SubChunkStorage(newPositions, newPalette);
+        SubChunkStorage changed = copy();
+        changed.set(index, runtimeId);
+        return changed;
     }
 
     /** A storage holding {@code runtimeIds[index]} at each position, with the palette they need. */
@@ -93,12 +147,20 @@ public final class SubChunkStorage {
             }
             positions[index] = lastEntry;
         }
-        return new SubChunkStorage(positions, java.util.Arrays.copyOf(palette, size));
+        if (size == 1) {
+            return uniform(palette[0]);
+        }
+        int width = widthFor(size);
+        int[] words = new int[wordCount(width)];
+        for (int index = 0; index < BLOCKS; index++) {
+            put(words, width, index, positions[index]);
+        }
+        return new SubChunkStorage(width, words, java.util.Arrays.copyOf(palette, size));
     }
 
     /** A storage holding one block everywhere. */
     public static SubChunkStorage uniform(int runtimeId) {
-        return new SubChunkStorage(new int[BLOCKS], new int[]{runtimeId});
+        return new SubChunkStorage(0, NO_WORDS, new int[]{runtimeId});
     }
 
     public static int index(int x, int y, int z) {
@@ -119,31 +181,26 @@ public final class SubChunkStorage {
             if (palette.length != 1) {
                 throw new IllegalArgumentException("a uniform storage must have one palette entry");
             }
-            return new SubChunkStorage(new int[BLOCKS], palette);
+            return new SubChunkStorage(0, NO_WORDS, palette);
         }
         if (!isValidWidth(bitsPerBlock)) {
             throw new IllegalArgumentException("bitsPerBlock " + bitsPerBlock);
         }
 
-        int blocksPerWord = 32 / bitsPerBlock;
-        int wordCount = (BLOCKS + blocksPerWord - 1) / blocksPerWord;
-        int mask = (1 << bitsPerBlock) - 1;
-        int[] positions = new int[BLOCKS];
-        int position = 0;
-        for (int word = 0; word < wordCount; word++) {
-            int packed = in.readIntLE();
-            for (int slot = 0; slot < blocksPerWord && position < BLOCKS; slot++) {
-                positions[position++] = (packed >>> (slot * bitsPerBlock)) & mask;
-            }
+        int[] words = new int[wordCount(bitsPerBlock)];
+        for (int word = 0; word < words.length; word++) {
+            words[word] = in.readIntLE();
         }
 
-        int[] palette = readPalette(in);
-        for (int entry : positions) {
-            if (entry >= palette.length) {
-                throw new IllegalArgumentException("position points past the palette");
+        SubChunkStorage storage = new SubChunkStorage(bitsPerBlock, words, readPalette(in));
+        if (storage.palette.length <= storage.mask) {
+            for (int index = 0; index < BLOCKS; index++) {
+                if (storage.entryAt(index) >= storage.palette.length) {
+                    throw new IllegalArgumentException("position points past the palette");
+                }
             }
         }
-        return new SubChunkStorage(positions, palette);
+        return storage;
     }
 
     /** Writes this storage in the narrowest width its palette fits in. */
@@ -155,18 +212,17 @@ public final class SubChunkStorage {
             return;
         }
 
-        int bitsPerBlock = widthFor(palette.length);
-        out.writeByte((bitsPerBlock << 1) | 1);
-
-        int blocksPerWord = 32 / bitsPerBlock;
-        int wordCount = (BLOCKS + blocksPerWord - 1) / blocksPerWord;
-        int position = 0;
-        for (int word = 0; word < wordCount; word++) {
-            int packed = 0;
-            for (int slot = 0; slot < blocksPerWord && position < BLOCKS; slot++) {
-                packed |= positions[position++] << (slot * bitsPerBlock);
+        int width = widthFor(palette.length);
+        out.writeByte((width << 1) | 1);
+        int[] packed = words;
+        if (width != bitsPerBlock) {
+            packed = new int[wordCount(width)];
+            for (int index = 0; index < BLOCKS; index++) {
+                put(packed, width, index, entryAt(index));
             }
-            out.writeIntLE(packed);
+        }
+        for (int word : packed) {
+            out.writeIntLE(word);
         }
 
         VarInts.writeInt(out, palette.length);
