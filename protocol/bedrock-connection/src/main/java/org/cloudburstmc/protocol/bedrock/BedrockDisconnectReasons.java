@@ -32,6 +32,7 @@ public class BedrockDisconnectReasons {
     public static String getReason(TransportDisconnectReason reason) {
         switch (reason) {
             case CLOSED_BY_REMOTE_PEER:
+            case ABORTED_BY_REMOTE_PEER:
                 return CLOSED;
             case DISCONNECTED:
             case SHUTTING_DOWN:

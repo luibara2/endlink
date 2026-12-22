@@ -10,6 +10,7 @@ final class TransportDisconnectReasonTest {
     @Test
     void aNetherNetPlayersRealLeaveReasonIsKept() {
         assertEquals("disconnect.closed", reasonAfter(TransportDisconnectReason.CLOSED_BY_REMOTE_PEER));
+        assertEquals("disconnect.closed", reasonAfter(TransportDisconnectReason.ABORTED_BY_REMOTE_PEER));
         assertEquals("disconnect.timeout", reasonAfter(TransportDisconnectReason.TIMED_OUT));
         assertEquals("disconnect.lost", reasonAfter(TransportDisconnectReason.CONNECTION_LOST));
         assertEquals("QUEUE_TOO_LONG", reasonAfter(TransportDisconnectReason.QUEUE_TOO_LONG));
