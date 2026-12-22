@@ -40,12 +40,12 @@ public final class PacketTraceDump {
         } catch (Throwable t) {
             return;
         }
-        if (codec == null || codec.trace() == null) {
+        if (codec == null || !codec.isTracing()) {
             return;
         }
         List<String> lines = new ArrayList<>();
         lines.add(header);
-        lines.addAll(codec.trace().lines());
+        lines.addAll(codec.traceLines());
         String safe = player == null ? "unknown" : player.replaceAll("[^A-Za-z0-9_-]", "_");
         Path file = DIR.resolve(LocalDateTime.now().format(STAMP) + "-" + safe + ".txt");
         WRITER.execute(() -> write(file, lines));

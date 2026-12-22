@@ -79,6 +79,8 @@ tasks.named("assemble") {
 
 tasks.test {
     useJUnitPlatform()
+    systemProperty("bedrock.traceSize", "32")
+    systemProperty("proxy.traceDir", layout.buildDirectory.dir("packet-trace").get().asFile.path)
 
     // Some tests exercise the real login validator, and CloudburstMC's EncryptionUtils fetches Mojang's
     // discovery document over HTTPS in its static initialiser. Tests are forked, so a truststore

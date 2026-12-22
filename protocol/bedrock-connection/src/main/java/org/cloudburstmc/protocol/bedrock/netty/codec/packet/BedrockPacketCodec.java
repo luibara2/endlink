@@ -117,8 +117,13 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
     private PacketRecipient outboundRecipient;
     private final PacketTrace trace = PacketTrace.SIZE > 0 ? new PacketTrace(PacketTrace.SIZE) : null;
 
-    public PacketTrace trace() {
-        return this.trace;
+    public boolean isTracing() {
+        return this.trace != null;
+    }
+
+    public List<String> traceLines() {
+        return this.trace == null ? java.util.Collections.emptyList()
+                : this.trace.lines(this.codec, this.helper, this.inboundRecipient, this.outboundRecipient);
     }
 
     @Override
@@ -135,7 +140,7 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
         if (msg.getPacketBuffer() != null) {
             // We have a pre-encoded packet buffer, just use that.
             if (this.trace != null) {
-                this.trace.add('>', msg.getPacket() == null ? "raw#" + msg.getPacketId() : msg.getPacket().getClass().getSimpleName(), msg.getPacketBuffer().readableBytes(), null);
+                this.trace.add('>', msg.getPacket() == null ? "raw#" + msg.getPacketId() : msg.getPacket().getClass().getSimpleName(), msg.getPacketBuffer().readableBytes(), msg.getPacketId(), null);
             }
             out.add(msg.retain());
         } else {
@@ -152,7 +157,8 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
 
                 msg.setPacketBuffer(buf.retain());
                 if (this.trace != null) {
-                    this.trace.add('>', packet.getClass().getSimpleName(), buf.readableBytes(), packet);
+                    this.trace.add('>', packet.getClass().getSimpleName(), buf.readableBytes(), msg.getPacketId(),
+                            buf.slice(payloadStart, buf.writerIndex() - payloadStart));
                 }
                 out.add(msg.retain());
             } catch (Throwable t) {
@@ -236,7 +242,9 @@ public abstract class BedrockPacketCodec extends MessageToMessageCodec<ByteBuf, 
             }
             if (this.trace != null) {
                 BedrockPacket decoded = wrapper.getPacket();
-                this.trace.add('<', decoded == null ? "raw#" + wrapper.getPacketId() : decoded.getClass().getSimpleName(), msg.writerIndex() - wrapper.getHeaderLength(), decoded);
+                this.trace.add('<', decoded == null ? "raw#" + wrapper.getPacketId() : decoded.getClass().getSimpleName(), msg.writerIndex() - wrapper.getHeaderLength(), wrapper.getPacketId(),
+                        decoded == null || decoded instanceof UnknownPacket ? null
+                                : wrapper.getPacketBuffer().slice().skipBytes(wrapper.getHeaderLength()));
             }
             out.add(wrapper.retain());
         } catch (Throwable t) {
