@@ -122,6 +122,66 @@ final class BackendSwitchResetPositionTest {
         assertFalse(reset.isActive());
     }
 
+    @Test
+    void anAnswerToAnEarlierSwitchDoesNotCountForThisOne() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset earlier = startReset(client);
+        int earlierId = last(client.sent, ChangeDimensionPacket.class).getLoadingScreenId();
+        earlier.abandon(connectionOf(client));
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        client.sent.clear();
+
+        reset.handleLoadingScreen(connection, end(earlierId));
+        assertEquals(List.of(), client.sent);
+
+        reset.handleLoadingScreen(connection, end(earlierId + 1));
+        last(client.sent, ChangeDimensionPacket.class);
+        reset.handleLoadingScreen(connection, end(earlierId + 1));
+        assertFalse(reset.isActive());
+    }
+
+    @Test
+    void aSlowClientThatIsAnsweringGetsMoreTimeUpToALimit() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        var started = end(last(client.sent, ChangeDimensionPacket.class).getLoadingScreenId());
+        started.setType(org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.START_LOADING_SCREEN);
+        reset.handleLoadingScreen(connection, started);
+        client.sent.clear();
+
+        for (int wait = 0; wait < BackendSwitchReset.MAX_EXTRA_WAITS; wait++) {
+            reset.onAckTimeout(connection, false);
+            assertEquals(List.of(), client.sent);
+        }
+        reset.onAckTimeout(connection, false);
+        last(client.sent, ChangeDimensionPacket.class);
+        reset.onAckTimeout(connection, true);
+
+        assertFalse(reset.isActive());
+    }
+
+    @Test
+    void aSwitchEndsQuietlyWhenThePlayerHasLeft() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        client.sent.clear();
+        client.connected = false;
+
+        reset.onAckTimeout(connectionOf(client), false);
+
+        assertFalse(reset.isActive());
+        assertEquals(List.of(), client.sent);
+    }
+
+    private static org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket end(int id) {
+        var packet = new org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket();
+        packet.setType(org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
+        packet.setLoadingScreenId(id);
+        return packet;
+    }
+
     private final java.util.Map<RecordingClient, ProxyConnection> connections = new java.util.HashMap<>();
 
     private ProxyConnection connectionOf(RecordingClient client) {
@@ -157,6 +217,7 @@ final class BackendSwitchResetPositionTest {
         private final List<BedrockPacket> sent = new ArrayList<>();
         private ProxySessionProfile profile;
         private ProxyConnection connection;
+        private boolean connected = true;
 
         RecordingClient(EventExecutor executor) {
             this.executor = executor;
@@ -184,7 +245,7 @@ final class BackendSwitchResetPositionTest {
 
         @Override
         public boolean isConnected() {
-            return true;
+            return connected;
         }
 
         @Override

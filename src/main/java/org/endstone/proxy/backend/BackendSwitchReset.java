@@ -36,11 +36,12 @@ public final class BackendSwitchReset {
     // misread as a death respawn. Keep this comfortably longer than the worst observed client
     // delay so real client acks drive completion whenever they arrive.
     private static final long ACK_FALLBACK_MILLIS = 8000;
+    static final int MAX_EXTRA_WAITS = 3;
 
     private static final ByteBuf EMPTY_OVERWORLD_CHUNK = createChunkData(24);
     private static final ByteBuf EMPTY_NETHER_CHUNK = createChunkData(8);
     private static final ByteBuf EMPTY_END_CHUNK = createChunkData(16);
-    private static final AtomicInteger LOADING_SCREEN_IDS = new AtomicInteger(1);
+    private static final AtomicInteger LOADING_SCREEN_IDS = new AtomicInteger(1 << 20);
 
     private final BackendSession backend;
     private final String backendName;
@@ -57,6 +58,9 @@ public final class BackendSwitchReset {
     private final long startedAtNanos = System.nanoTime();
     private long phaseStartedAtNanos = startedAtNanos;
     private int loadingScreenId;
+    private int firstLoadingScreenId;
+    private volatile boolean clientAnswered;
+    private int extraWaits;
     private boolean timedOut;
 
     private BackendSwitchReset(
@@ -128,6 +132,7 @@ public final class BackendSwitchReset {
         connection.clientSession().sendPacket(reset.inputState.clearSource(firstPosition));
         reset.injectPosition(connection, firstPosition);
         reset.injectDimensionChange(connection, firstDimension, firstPosition, true);
+        reset.firstLoadingScreenId = reset.loadingScreenId;
         reset.log(connection, "started, loadingScreenId=" + reset.loadingScreenId
                 + " steps=" + (needsFakeDimension ? 2 : 1));
         reset.scheduleAckFallback(connection);
@@ -211,6 +216,10 @@ public final class BackendSwitchReset {
 
     public boolean handleLoadingScreen(ProxyConnection connection, ServerboundLoadingScreenPacket packet) {
         noteClientAck(connection, "loading-screen " + packet.getType() + " id=" + packet.getLoadingScreenId());
+        if (packet.getLoadingScreenId() != null && packet.getLoadingScreenId() < firstLoadingScreenId) {
+            return true;
+        }
+        clientAnswered = true;
         if (packet.getType() != org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN) {
             return true;
         }
@@ -265,7 +274,7 @@ public final class BackendSwitchReset {
         // The world these chunks belong to is gone with the backend that sent them; replaying them at
         // whatever the player lands on next would paint the wrong terrain, so drop and free them.
         connection.releaseDeferredSwitchWorldState();
-        System.out.printf("Abandoned backend switch reset for %s; that backend is gone.%n", backendName);
+        System.out.printf("Abandoned backend switch reset for %s; the backend or the player is gone.%n", backendName);
     }
 
     private synchronized void complete(ProxyConnection connection) {
@@ -473,6 +482,16 @@ public final class BackendSwitchReset {
 
     synchronized void onAckTimeout(ProxyConnection connection, boolean secondStep) {
         if (phase != (secondStep ? Phase.AWAITING_SECOND_ACK : Phase.AWAITING_FIRST_ACK)) {
+            return;
+        }
+        if (!connection.clientSession().isConnected()) {
+            abandon(connection);
+            return;
+        }
+        if (clientAnswered && extraWaits < MAX_EXTRA_WAITS) {
+            extraWaits++;
+            log(connection, "still loading in " + phase + ", waiting longer (" + extraWaits + "/" + MAX_EXTRA_WAITS + ")");
+            scheduleAckFallback(connection);
             return;
         }
         timedOut = true;
