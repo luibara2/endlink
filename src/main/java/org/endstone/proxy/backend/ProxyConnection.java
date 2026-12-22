@@ -37,7 +37,8 @@ public final class ProxyConnection {
      * the publisher updates and block edits interleaved with them, so a normal join burst always fits
      * and only a backend streaming for the entire ack-fallback window can overflow it.
      */
-    private static final int MAX_DEFERRED_SWITCH_WORLD_STATE = 8192;
+    static final int MAX_DEFERRED_SWITCH_WORLD_STATE = 8192;
+    private static final int MIN_DEFERRED_SWITCH_WORLD_STATE_FREED = 1024;
 
     private final ProxyClientSession client;
     private ProxySessionProfile sessionProfile;
@@ -85,6 +86,7 @@ public final class ProxyConnection {
     private final List<BedrockPacket> deferredSwitchWorldState = new ArrayList<>();
     private final List<BedrockPacket> deferredInitialEntitySpawns = new ArrayList<>();
     private boolean deferredSwitchWorldStateOverflowed;
+    private boolean deferredSwitchWorldStateCompact;
     private int playerDimensionId;
     private BackendSwitchReset backendSwitchReset;
     private long packetTraceUntilNanos;
@@ -1123,6 +1125,10 @@ public final class ProxyConnection {
         if (packet == null) {
             return false;
         }
+        if (deferredSwitchWorldState.size() >= MAX_DEFERRED_SWITCH_WORLD_STATE && !deferredSwitchWorldStateCompact) {
+            int removed = SupersededBlockUpdates.removeFrom(deferredSwitchWorldState);
+            deferredSwitchWorldStateCompact = removed < MIN_DEFERRED_SWITCH_WORLD_STATE_FREED;
+        }
         if (deferredSwitchWorldState.size() >= MAX_DEFERRED_SWITCH_WORLD_STATE) {
             if (!deferredSwitchWorldStateOverflowed) {
                 deferredSwitchWorldStateOverflowed = true;
@@ -1140,6 +1146,7 @@ public final class ProxyConnection {
 
     public synchronized List<BedrockPacket> drainDeferredSwitchWorldState() {
         deferredSwitchWorldStateOverflowed = false;
+        deferredSwitchWorldStateCompact = false;
         if (deferredSwitchWorldState.isEmpty()) {
             return List.of();
         }
@@ -1155,6 +1162,7 @@ public final class ProxyConnection {
      */
     public synchronized void releaseDeferredSwitchWorldState() {
         deferredSwitchWorldStateOverflowed = false;
+        deferredSwitchWorldStateCompact = false;
         if (deferredSwitchWorldState.isEmpty()) {
             return;
         }
