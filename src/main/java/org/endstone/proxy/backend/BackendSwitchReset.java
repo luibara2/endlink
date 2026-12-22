@@ -59,7 +59,6 @@ public final class BackendSwitchReset {
     private long phaseStartedAtNanos = startedAtNanos;
     private int loadingScreenId;
     private int firstLoadingScreenId;
-    private volatile boolean clientAnswered;
     private int extraWaits;
     private boolean timedOut;
 
@@ -190,6 +189,7 @@ public final class BackendSwitchReset {
         if (phase == Phase.AWAITING_FIRST_ACK) {
             if (secondDimensionChangeRequired) {
                 phase = Phase.AWAITING_SECOND_ACK;
+                extraWaits = 0;
                 injectPosition(connection, targetPosition.add(-2000, 0, -2000));
                 injectDimensionChange(connection, targetDimension, targetPosition, true);
                 phaseStartedAtNanos = System.nanoTime();
@@ -219,7 +219,6 @@ public final class BackendSwitchReset {
         if (packet.getLoadingScreenId() != null && packet.getLoadingScreenId() < firstLoadingScreenId) {
             return true;
         }
-        clientAnswered = true;
         if (packet.getType() != org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN) {
             return true;
         }
@@ -488,9 +487,9 @@ public final class BackendSwitchReset {
             abandon(connection);
             return;
         }
-        if (clientAnswered && extraWaits < MAX_EXTRA_WAITS) {
+        if (extraWaits < MAX_EXTRA_WAITS) {
             extraWaits++;
-            log(connection, "still loading in " + phase + ", waiting longer (" + extraWaits + "/" + MAX_EXTRA_WAITS + ")");
+            log(connection, "no finished answer in " + phase + ", waiting longer (" + extraWaits + "/" + MAX_EXTRA_WAITS + ")");
             scheduleAckFallback(connection);
             return;
         }

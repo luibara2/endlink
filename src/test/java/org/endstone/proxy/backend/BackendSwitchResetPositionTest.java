@@ -105,8 +105,39 @@ final class BackendSwitchResetPositionTest {
         reset.onAckTimeout(connection, false);
         assertTrue(reset.isActive());
 
-        reset.onAckTimeout(connection, true);
+        runOut(reset, connection, true);
         assertFalse(reset.isActive());
+    }
+
+    @Test
+    void aSilentClientIsNotPushedOnAfterTheFirstWait() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        int first = last(client.sent, ChangeDimensionPacket.class).getLoadingScreenId();
+        client.sent.clear();
+
+        for (int wait = 0; wait < BackendSwitchReset.MAX_EXTRA_WAITS; wait++) {
+            reset.onAckTimeout(connection, false);
+            assertEquals(List.of(), client.sent);
+        }
+        reset.handleLoadingScreen(connection, end(first));
+        last(client.sent, ChangeDimensionPacket.class);
+        client.sent.clear();
+
+        for (int wait = 0; wait < BackendSwitchReset.MAX_EXTRA_WAITS; wait++) {
+            reset.onAckTimeout(connection, true);
+            assertEquals(List.of(), client.sent);
+            assertTrue(reset.isActive());
+        }
+        reset.handleLoadingScreen(connection, end(first + 1));
+        assertFalse(reset.isActive());
+    }
+
+    private static void runOut(BackendSwitchReset reset, ProxyConnection connection, boolean secondStep) {
+        for (int wait = 0; wait <= BackendSwitchReset.MAX_EXTRA_WAITS; wait++) {
+            reset.onAckTimeout(connection, secondStep);
+        }
     }
 
     @Test
@@ -115,9 +146,9 @@ final class BackendSwitchResetPositionTest {
         BackendSwitchReset reset = startReset(client);
         ProxyConnection connection = connectionOf(client);
 
-        reset.onAckTimeout(connection, false);
+        runOut(reset, connection, false);
         assertTrue(reset.isActive());
-        reset.onAckTimeout(connection, true);
+        runOut(reset, connection, true);
 
         assertFalse(reset.isActive());
     }
@@ -157,7 +188,7 @@ final class BackendSwitchResetPositionTest {
         }
         reset.onAckTimeout(connection, false);
         last(client.sent, ChangeDimensionPacket.class);
-        reset.onAckTimeout(connection, true);
+        runOut(reset, connection, true);
 
         assertFalse(reset.isActive());
     }
