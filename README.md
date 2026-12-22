@@ -29,7 +29,16 @@ On first start it writes a fully documented `config.properties` and creates a `p
 > join, play, and switch between backends keeping their session, identity and permissions. That has
 > run a live server at around ten concurrent players.
 >
-> **New in v0.8.0: Minecraft 1.26.70.** Endlink speaks protocol 2259 and translates down to older
+> **New in v0.9.0: far less memory churn, and switches that wait for slow devices.** Chunk
+> sections are searched for stairs, fences and repeaters without unpacking them, and packet traces
+> are kept as bytes until a trace file is written, so the proxy creates much less short-lived memory
+> and stops less often to clean it up. A client that is still answering during a backend switch now
+> gets up to 24 seconds more instead of being pushed on after 8. A NetherNet player's real leave
+> reason (closed, timed out, connection lost) is logged instead of always *disconnect.lost*. Backends
+> can be added, changed and removed with a config reload. **Experimental:** split screen players can
+> join through the proxy; this has not been tried on a real console yet.
+>
+> **In v0.8.0: Minecraft 1.26.70.** Endlink speaks protocol 2259 and translates down to older
 > backends. Played with a real 1.26.70 client against vanilla BDS 1.26.70 and 1.26.45, and on a live
 > network. See [1.26.70 clients on older backends](#12670-clients-on-older-backends).
 >
