@@ -1,6 +1,7 @@
 package org.cloudburstmc.protocol.bedrock;
 
 import lombok.experimental.UtilityClass;
+import org.cloudburstmc.netty.channel.TransportDisconnectReason;
 import org.cloudburstmc.netty.channel.raknet.RakDisconnectReason;
 
 import java.util.Collections;
@@ -26,6 +27,24 @@ public class BedrockDisconnectReasons {
         map.put(RakDisconnectReason.BAD_PACKET, REMOVED);
 
         return Collections.unmodifiableMap(map);
+    }
+
+    public static String getReason(TransportDisconnectReason reason) {
+        switch (reason) {
+            case CLOSED_BY_REMOTE_PEER:
+                return CLOSED;
+            case DISCONNECTED:
+            case SHUTTING_DOWN:
+                return DISCONNECTED;
+            case TIMED_OUT:
+                return TIMEOUT;
+            case BAD_PACKET:
+                return REMOVED;
+            case CONNECTION_LOST:
+                return UNKNOWN;
+            default:
+                return reason.name();
+        }
     }
 
     public static String getReason(RakDisconnectReason reason) {

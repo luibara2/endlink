@@ -13,6 +13,7 @@ import io.netty.util.internal.logging.InternalLoggerFactory;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import org.checkerframework.checker.nullness.qual.NonNull;
+import org.cloudburstmc.netty.channel.TransportDisconnectReason;
 import org.cloudburstmc.netty.channel.raknet.RakDisconnectReason;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
@@ -311,6 +312,13 @@ public class BedrockPeer extends ChannelInboundHandlerAdapter {
     public void userEventTriggered(ChannelHandlerContext ctx, Object evt) throws Exception {
         if (evt instanceof RakDisconnectReason) {
             onRakNetDisconnect(ctx, (RakDisconnectReason) evt);
+        } else if (evt instanceof TransportDisconnectReason) {
+            CharSequence reason = BedrockDisconnectReasons.getReason((TransportDisconnectReason) evt);
+            for (BedrockSession session : this.sessions.values()) {
+                if (BedrockDisconnectReasons.UNKNOWN.contentEquals(session.disconnectReason)) {
+                    session.disconnectReason = reason;
+                }
+            }
         }
     }
 

@@ -18,6 +18,7 @@ fastutil-int-object-maps = { group = "org.cloudburstmc.fastutil.maps", name = "i
 fastutil-object-int-maps = { group = "org.cloudburstmc.fastutil.maps", name = "object-int-maps" }
 
 netty-buffer = { group = "io.netty", name = "netty-buffer", version.ref = "netty" }
+netty-transport-common = { group = "dev.kastle.netty", name = "transport-common" }
 netty-transport-raknet = { group = "dev.kastle.netty", name = "transport-raknet" }
 
 jackson-annotations = { group = "com.fasterxml.jackson.core", name = "jackson-annotations", version.ref = "jackson" }

@@ -7,6 +7,7 @@ plugins {
 
 dependencies {
     api(projects.bedrockCodec)
+    api(libs.netty.transport.common)
     api(libs.netty.transport.raknet)
     api(libs.snappy)
 }
