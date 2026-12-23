@@ -59,6 +59,7 @@ public final class BackendSwitchReset {
     private long phaseStartedAtNanos = startedAtNanos;
     private int loadingScreenId;
     private int firstLoadingScreenId;
+    private int clientDimension;
     private int extraWaits;
     private boolean timedOut;
 
@@ -103,6 +104,11 @@ public final class BackendSwitchReset {
             int targetInputLockData
     ) {
         int targetDimension = startGame.getDimensionId();
+        BackendSwitchReset running = connection.backendSwitchReset();
+        if (running != null && running.abandon(connection)) {
+            sourceDimension = connection.playerDimensionId();
+            connection.setPlayerDimensionId(targetDimension);
+        }
         Vector3f targetPosition = startGame.getPlayerPosition() == null ? Vector3f.ZERO : startGame.getPlayerPosition();
         Vector2f targetRotation = startGame.getRotation() == null ? Vector2f.ZERO : startGame.getRotation();
         long backendRuntimeEntityId = connection.backendPlayerRuntimeEntityId();
@@ -264,16 +270,20 @@ public final class BackendSwitchReset {
      * leave the player respawned but never initialized. The scheduled ack fallbacks check
      * {@link #isActive()}, so marking the phase complete disarms them too.</p>
      */
-    public synchronized void abandon(ProxyConnection connection) {
+    public synchronized boolean abandon(ProxyConnection connection) {
         if (phase == Phase.COMPLETE) {
-            return;
+            return false;
         }
         phase = Phase.COMPLETE;
         connection.clearBackendSwitchReset(this);
         // The world these chunks belong to is gone with the backend that sent them; replaying them at
         // whatever the player lands on next would paint the wrong terrain, so drop and free them.
         connection.releaseDeferredSwitchWorldState();
-        System.out.printf("Abandoned backend switch reset for %s; the backend or the player is gone.%n", backendName);
+        connection.drainDeferredSwitchPlayerState().forEach(ReferenceCountUtil::release);
+        connection.setPlayerDimensionId(clientDimension);
+        log(connection, "abandoned after " + millisSince(startedAtNanos)
+                + " ms, the player is being moved somewhere else or has left");
+        return true;
     }
 
     private synchronized void complete(ProxyConnection connection) {
@@ -450,6 +460,7 @@ public final class BackendSwitchReset {
     private void injectDimensionChange(ProxyConnection connection, int dimension, Vector3f position, boolean chunks) {
         ChangeDimensionPacket change = new ChangeDimensionPacket();
         change.setDimension(dimension);
+        clientDimension = dimension;
         change.setPosition(position);
         change.setRespawn(true);
         loadingScreenId = LOADING_SCREEN_IDS.getAndIncrement();

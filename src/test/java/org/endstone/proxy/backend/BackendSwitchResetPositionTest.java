@@ -206,6 +206,82 @@ final class BackendSwitchResetPositionTest {
         assertEquals(List.of(), client.sent);
     }
 
+    @Test
+    void aNewSwitchStopsTheOneStillWaitingForItsFirstAnswer() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset earlier = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        int fakeDimension = last(client.sent, ChangeDimensionPacket.class).getDimension();
+        connection.addDeferredSwitchPlayerState(new MovePlayerPacket());
+        client.sent.clear();
+
+        BackendSwitchReset reset = startReset(connection);
+
+        assertFalse(earlier.isActive());
+        assertEquals(0, connection.playerDimensionId());
+        assertEquals(List.of(), connection.drainDeferredSwitchPlayerState());
+        List<ChangeDimensionPacket> changes = dimensionChanges(client);
+        assertEquals(1, changes.size());
+        assertEquals(0, changes.get(0).getDimension());
+        assertTrue(fakeDimension != changes.get(0).getDimension());
+        MovePlayerPacket buffered = new MovePlayerPacket();
+        connection.addDeferredSwitchWorldState(buffered);
+        client.sent.clear();
+
+        runOut(earlier, connection, false);
+        runOut(earlier, connection, true);
+        assertEquals(List.of(), client.sent);
+        assertTrue(reset.isActive());
+
+        reset.handleDimensionChangeSuccess(connection);
+        assertFalse(reset.isActive());
+        assertTrue(client.sent.contains(buffered));
+        assertEquals(List.of(), dimensionChanges(client));
+    }
+
+    @Test
+    void aNewSwitchStopsTheOneStillWaitingForItsSecondAnswer() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset earlier = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        earlier.handleDimensionChangeSuccess(connection);
+        client.sent.clear();
+
+        BackendSwitchReset reset = startReset(connection);
+
+        assertFalse(earlier.isActive());
+        assertTrue(dimensionChanges(client).get(0).getDimension() != 0);
+        client.sent.clear();
+        runOut(earlier, connection, true);
+        assertEquals(List.of(), client.sent);
+        assertTrue(reset.isActive());
+
+        reset.handleDimensionChangeSuccess(connection);
+        assertEquals(0, last(client.sent, ChangeDimensionPacket.class).getDimension());
+        reset.handleDimensionChangeSuccess(connection);
+        assertFalse(reset.isActive());
+        assertEquals(0, connection.playerDimensionId());
+    }
+
+    @Test
+    void anAbandonedSwitchRemembersTheDimensionTheClientWasSentTo() {
+        RecordingClient client = new RecordingClient(clientChannel.eventLoop());
+        BackendSwitchReset reset = startReset(client);
+        ProxyConnection connection = connectionOf(client);
+        int fakeDimension = last(client.sent, ChangeDimensionPacket.class).getDimension();
+
+        reset.abandon(connection);
+
+        assertEquals(fakeDimension, connection.playerDimensionId());
+    }
+
+    private static List<ChangeDimensionPacket> dimensionChanges(RecordingClient client) {
+        return client.sent.stream()
+                .filter(ChangeDimensionPacket.class::isInstance)
+                .map(ChangeDimensionPacket.class::cast)
+                .toList();
+    }
+
     private static org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket end(int id) {
         var packet = new org.cloudburstmc.protocol.bedrock.packet.ServerboundLoadingScreenPacket();
         packet.setType(org.cloudburstmc.protocol.bedrock.data.ServerboundLoadingScreenPacketType.END_LOADING_SCREEN);
@@ -225,7 +301,10 @@ final class BackendSwitchResetPositionTest {
         connection.setSessionProfile(new ProxySessionProfile(codec, codec, codec, null));
         connection.setBackendPlayerRuntimeEntityId(BACKEND_PLAYER);
         connections.put(client, connection);
+        return startReset(connection);
+    }
 
+    private BackendSwitchReset startReset(ProxyConnection connection) {
         BackendSession backend = new BackendSession(new BedrockPeer(backendChannel, BackendSession::new), 0);
         StartGamePacket startGame = new StartGamePacket();
         startGame.setDimensionId(0);
