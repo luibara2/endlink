@@ -43,7 +43,7 @@ On first start it writes a fully documented `config.properties` and creates a `p
 | Java Edition players, through [EndlinkJava](https://github.com/luibara2/endlinkjava) | Beta |
 | Java servers as backends, through Geyser | Works, less proven than the Bedrock backends |
 | Split screen players | **Experimental**, not tried on a real console yet |
-| Riding a mount across a backend switch | Fixed in v0.5.0, not confirmed in play |
+| Riding a mount across a backend switch | Works, confirmed by a player |
 
 **Known issue:** when a very slow client answers the first step of a switch only after the 32 second limit, that late
 answer can count for the second step too, so the switch ends early.
