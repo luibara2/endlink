@@ -14,7 +14,7 @@ import java.util.Map;
  * have been sent yet. Left there, the result is a line of squared-off corners every sixteen blocks
  * along every chunk boundary, running the whole length of a build.
  *
- * <p>The approach is the one {@code viaendlink-next} already uses for the same problem on its Java
+ * <p>The approach is the one {@code endlinkjava} already uses for the same problem on its Java
  * side: remember each piece of world as it is sent, and when its neighbour arrives, run the rule
  * again over the shared edge from <em>both</em> sides and send the blocks that moved as ordinary
  * block updates. The piece that arrives second could have been resolved correctly in one go, but the

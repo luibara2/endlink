@@ -11,10 +11,10 @@
 # with Java, and they were extracted by running the official Java server's own connectsTo and
 # attachsTo against its own registry for every block state on every side - not by restating the rule.
 # That extraction, and the Bedrock-to-Java block-state mapping used to key it by Bedrock id, are both
-# Apache-2.0 generated artifacts of the viaendlink-next project:
+# Apache-2.0 generated artifacts of the endlinkjava project:
 #
-#   viaendlink-next  java-protocol-latest/.../java-776-connections.txt   (tools/GenerateJava776Connections.java)
-#   viaendlink-next  endlink-plugin/.../bedrock-2168-blocks.txt          (tools/GenerateBedrockBlockMapping.java)
+#   endlinkjava  java-protocol-latest/.../java-776-connections.txt   (tools/GenerateJava776Connections.java)
+#   endlinkjava  endlink-plugin/.../bedrock-2168-blocks.txt          (tools/GenerateBedrockBlockMapping.java)
 #
 # whose own inputs are Mojang's official Java server and block report, CloudburstMC/Data's Bedrock
 # 2168 block palette (Apache-2.0) and GeyserMC/mappings (MIT). No GPL-licensed work is involved at

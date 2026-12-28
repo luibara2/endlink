@@ -10,7 +10,7 @@ import java.net.SocketAddress;
  *                  {@link org.endstone.proxy.auth.AuthData#principalId()}. A backend verifier cannot
  *                  identify a player by XUID alone: a direct frontend deliberately has none, and its
  *                  identity lives entirely in this value. See
- *                  {@code docs/adr/0001-disjoint-account-principals.md} in the ViaEndlink rewrite
+ *                  {@code docs/adr/0001-disjoint-account-principals.md} in EndlinkJava
  */
 public record PendingJoin(
         String xuid,

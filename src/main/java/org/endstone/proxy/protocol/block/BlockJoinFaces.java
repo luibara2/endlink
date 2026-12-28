@@ -28,7 +28,7 @@ import java.util.Map;
  * {@code connectsTo} and {@code attachsTo} are the rule. The generated table this loads is those
  * methods' answers, taken from the official server against its own registry for every block state on
  * every side, and keyed by Bedrock network id through a Bedrock-to-Java block-state mapping. Both
- * generated artifacts are Apache-2.0, from {@code viaendlink-next}, and their own inputs are Mojang's
+ * generated artifacts are Apache-2.0, from {@code endlinkjava}, and their own inputs are Mojang's
  * server and block report, CloudburstMC/Data (Apache-2.0) and GeyserMC/mappings (MIT). Nothing
  * GPL-licensed is involved at any step, which the licence separation in {@code WORKSPACE.md}
  * requires. The resource header says all of this again where a reader of the data will find it.
