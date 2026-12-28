@@ -37,7 +37,7 @@ On first start it writes a fully documented `config.properties` and creates a `p
 | Clients over RakNet, and over NetherNet for 1.26.60 and newer | Used on a live network |
 | Endstone and PowerNukkitX backends, with seamless switches between them | Used on a live network |
 | Vanilla BDS backends | Tested with a real client, up to BDS 1.26.70 |
-| NetherNet backends | Tested with a real client against PowerNukkitX 3.0.6 and BDS 1.26.60 |
+| NetherNet backends | Tested with real clients against PowerNukkitX 3.0.6 and BDS 1.26.60, 1.26.70 and 1.26.71 |
 | Custom items, blocks, entities and packs across a switch | Works, checked with a handful of players |
 | Addons, with hot reload | Used on a live network |
 | Java Edition players, through [EndlinkJava](https://github.com/luibara2/endlinkjava) | Beta |
@@ -105,7 +105,8 @@ forges the login. What it needs from the backend is only this:
    backend". BDS 1.26.44 has no such setting; any server built on 1.26.5x BDS should be checked for
    it. A backend that serves only NetherNet, such as PowerNukkitX 3.0.6, needs
    `backend.<name>.transport=nethernet` in Endlink's config instead; see
-   [NetherNet backends](#nethernet-backends).
+   [NetherNet backends](#nethernet-backends). Vanilla BDS 1.26.70 and 1.26.71 belong here too: they
+   answer only over NetherNet, whatever `transport` says.
 
 Pick the backend server for the features you want, not for Endlink's sake:
 
@@ -136,6 +137,12 @@ connection to the UDP media port the backend's answer names. The offer is signed
 generates at startup and names the player's XUID and name; PowerNukkitX accepts it in offline mode,
 which it has to run in behind a proxy anyway. `backend.<name>.protocol=auto` reads the backend's
 version from its NetherNet status instead of a RakNet pong.
+
+**Vanilla BDS 1.26.70 and newer needs a range of UDP ports.** By default all its NetherNet clients
+share one port, and with two players coming from the same proxy it mixes up their connections: the
+first player is dropped within seconds of the second one joining, with "Got STUN Binding error
+response, code=401" in Endlink's log. Set `server-udp-ports=19700-19799` in the server's
+`server.properties`, with at least one port per player, and allow those ports from the proxy only.
 
 **Encryption differs.** Over RakNet the backend starts the Bedrock encryption handshake and the
 proxy completes it, so that leg is encrypted with a key tied to the forged login. A NetherNet backend
