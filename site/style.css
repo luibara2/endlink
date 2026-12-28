@@ -1,0 +1,69 @@
+:root {
+  --page: #ffffff;
+  --panel: #f5f6f8;
+  --line: #dfe2e8;
+  --text: #1c1f26;
+  --quiet: #5b6270;
+  --accent: #0a5fd6;
+  --accent-text: #ffffff;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #111318;
+    --panel: #1a1d24;
+    --line: #2d323d;
+    --text: #e9ebf0;
+    --quiet: #a2a9b8;
+    --accent: #6aa8ff;
+    --accent-text: #0c1220;
+  }
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 5rem; -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--text); font: 1.0625rem/1.6 "Segoe UI Variable Text", -apple-system, "Segoe UI", system-ui, sans-serif; }
+a { color: var(--accent); text-underline-offset: 0.18em; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 2; padding: 0.5rem 1rem; background: var(--page); }
+header { position: sticky; top: 0; z-index: 1; background: var(--page); border-bottom: 1px solid var(--line); }
+.bar { max-width: 68rem; margin: 0 auto; padding: 0.75rem 1.25rem; display: flex; align-items: center; gap: 0.5rem 1.5rem; }
+.name { font-weight: 650; color: var(--text); text-decoration: none; white-space: nowrap; }
+.name span { margin-left: 0.35rem; font-size: 0.75rem; font-weight: 600; color: var(--quiet); border: 1px solid var(--line); border-radius: 5px; padding: 0.1rem 0.4rem; }
+nav { display: flex; gap: 1.1rem; overflow-x: auto; flex: 1; min-width: 0; }
+nav a, .github { font-size: 0.9375rem; color: var(--quiet); text-decoration: none; white-space: nowrap; padding: 0.25rem 0; }
+nav a:hover, .github:hover { color: var(--text); }
+nav a[aria-current] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
+main { max-width: 68rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+main > p, main > ul, main > ol, main > blockquote { max-width: 44rem; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); line-height: 1.12; letter-spacing: -0.022em; font-weight: 680; max-width: 20ch; margin: 0 0 1.25rem; text-wrap: balance; }
+h2 { font-size: 1.5rem; line-height: 1.25; letter-spacing: -0.012em; margin: 3.25rem 0 0.75rem; }
+h3 { font-size: 1.125rem; margin: 2rem 0 0.5rem; }
+p, ul, ol { margin: 0 0 1rem; }
+li { margin-bottom: 0.3rem; }
+img { display: block; width: 100%; height: auto; border-radius: 10px; }
+main > p:has(> img) { max-width: none; margin: 2rem 0 0.6rem; }
+code { font: 0.9em ui-monospace, "Cascadia Mono", Consolas, monospace; background: var(--panel); border-radius: 5px; padding: 0.12em 0.35em; overflow-wrap: anywhere; }
+pre { max-width: 44rem; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0.9rem 1.1rem; overflow-x: auto; line-height: 1.5; }
+pre code { background: none; padding: 0; overflow-wrap: normal; }
+blockquote { margin: 1.5rem 0; padding: 0.9rem 1.2rem; background: var(--panel); border-radius: 10px; }
+blockquote > :last-child { margin-bottom: 0; }
+.table { overflow-x: auto; margin: 0 0 1.25rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.9875rem; }
+th, td { text-align: left; vertical-align: top; padding: 0.6rem 1.25rem 0.6rem 0; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--quiet); }
+td:first-child { min-width: 8.5rem; }
+.lead { font-size: 1.25rem; line-height: 1.5; color: var(--quiet); }
+.actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.75rem 0 2.5rem; }
+.actions a { padding: 0.6rem 1.15rem; border-radius: 8px; border: 1px solid var(--line); color: var(--text); text-decoration: none; font-weight: 600; }
+.actions a:first-child { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.caption { font-size: 0.9375rem; color: var(--quiet); }
+footer { border-top: 1px solid var(--line); }
+footer p { max-width: 68rem; margin: 0 auto; padding: 0 1.25rem; font-size: 0.9375rem; color: var(--quiet); }
+footer p:first-child { padding-top: 1.5rem; }
+footer p:last-child { padding-top: 0.5rem; padding-bottom: 2.5rem; }
+@media (max-width: 52rem) {
+  .bar { flex-wrap: wrap; }
+  .github { margin-left: auto; }
+  nav { order: 3; flex-basis: 100%; }
+  main { padding-top: 2rem; }
+}

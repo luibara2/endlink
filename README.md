@@ -17,6 +17,13 @@ works too and adds a plugin API, but it is a choice, not a requirement. See
 
 By analogy: BDS is vanilla, Endstone is Paper, and Endlink is Velocity.
 
+![A player moves from the hub to survival, to creative and back on one connection](docs/images/switch-servers.webp)
+
+*Three vanilla Bedrock Dedicated Servers 1.26.71 behind one Endlink proxy. The player never goes back to the menu.*
+
+**New here?** Follow the guide: [How to join several Bedrock servers into one network](docs/GETTING-STARTED.md).
+The website is [luibara2.github.io/endlink](https://luibara2.github.io/endlink/).
+
 ```
 java -jar Endlink.jar [config.properties]
 ```
@@ -37,7 +44,7 @@ On first start it writes a fully documented `config.properties` and creates a `p
 | Failover when a backend dies, forced hosts, permissions, maintenance mode | Works |
 | Clients over RakNet, and over NetherNet for 1.26.60 and newer | Used on a live network |
 | Endstone and PowerNukkitX backends, with seamless switches between them | Used on a live network |
-| Vanilla BDS backends | Tested with a real client, up to BDS 1.26.70 |
+| Vanilla BDS backends | Tested with a real client, up to BDS 1.26.71 |
 | NetherNet backends | Tested with real clients against PowerNukkitX 3.0.6 and BDS 1.26.60, 1.26.70 and 1.26.71 |
 | Custom items, blocks, entities and packs across a switch | Works, checked with a handful of players |
 | Addons, with hot reload | Used on a live network |
@@ -65,8 +72,9 @@ To send Bedrock players to a Java *server* instead, see [Minecraft: Java backend
 - **One connection, many servers.** Players switch backends without reconnecting, keeping their
   session, identity and permissions.
 - **Vanilla BDS backends.** Nothing is installed on the backend. A stock Bedrock Dedicated Server
-  with `online-mode=false`, reachable only by the proxy, is a complete backend. Player data —
-  inventory, scoreboard, position — carries across a switch; operator permissions do not, because an
+  with `online-mode=false`, reachable only by the proxy, is a complete backend. Each server
+  keeps its own player data: inventory, scoreboard and position are there again when a player comes back,
+  and are not copied to the other servers. Operator permissions do not work there, because an
   offline-mode backend never sees a real XUID. See
   [Operator permissions on the backend](#operator-permissions-on-the-backend).
 - **The proxy owns authentication.** Backends run in offline mode behind it, which is what lets one
@@ -76,7 +84,8 @@ To send Bedrock players to a Java *server* instead, see [Minecraft: Java backend
 - **A version-translation layer** for the window where a backend lags a Minecraft release, through a
   registry of adjacent-version translators that chain across longer gaps. Read the note on versions
   below before relying on it.
-- **Failover and forced hosts.** A dead backend moves players rather than dropping them; a hostname
+- **Failover and forced hosts.** A dead backend moves players rather than dropping them
+  ([clip](docs/GETTING-STARTED.md#6-when-a-server-stops)); a hostname
   can route to a specific backend.
 - **Addon content that survives the switch.** Bedrock reads a client's resource packs, item registry,
   entity list and block definitions once, at level init, and a seamless switch does not re-run it —
@@ -255,8 +264,8 @@ sit behind the same proxy.
 
 ### Operator permissions on the backend
 
-Most player state survives a backend switch untouched — inventory, position, scoreboards and the
-rest of the world-side data. **Operator permissions are the exception**, and it is worth knowing why
+Each backend keeps its own player data — inventory, position, scoreboards and the rest of the world-side
+data — and a player finds it again on every return. **Operator permissions are the exception**, and it is worth knowing why
 before you plan a network around it.
 
 Backends run in offline mode, so they never receive the player's real XUID. BDS keys
