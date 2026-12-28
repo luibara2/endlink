@@ -48,6 +48,10 @@ public interface PluginContext {
         throw new UnsupportedOperationException("this proxy does not support login checks");
     }
 
+    default void addAccountLinker(AccountLinker linker) {
+        throw new UnsupportedOperationException("this proxy does not support account linkers");
+    }
+
     default void addJoinListener(PlayerJoinListener listener) {
         throw new UnsupportedOperationException("this proxy does not support join listeners");
     }

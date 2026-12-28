@@ -114,7 +114,7 @@ public final class ClientLoginAuthenticator {
 
             return new ClientLogin(
                     new AuthData(displayName, identity, xuid),
-                    skinData,
+                    ClientLogin.withoutFrontendClaim(skinData),
                     identityPublicKey,
                     bridgeAddress
             );

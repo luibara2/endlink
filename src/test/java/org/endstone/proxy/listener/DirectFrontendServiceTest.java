@@ -163,6 +163,70 @@ final class DirectFrontendServiceTest {
     }
 
     @Test
+    void linkedAccountReachesTheBackendAsTheXboxAccountAndOnlyOnce() throws Exception {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(4);
+        service = service(players, new AtomicInteger());
+        service.setLoginGate(gate(login -> {
+            assertEquals("java", login.frontend());
+            assertEquals("*Player", login.name());
+            return login.accountId().equals(ACCOUNT_ID) || login.accountId().equals(OTHER_ID)
+                    ? java.util.Optional.of(XBOX) : java.util.Optional.empty();
+        }, attempt -> org.endstone.proxy.plugin.LoginDecision.allow()));
+        FrontendAcceptor acceptor = service.register(descriptor());
+
+        DirectFrontendSession session = assertInstanceOf(DirectFrontendSession.class, assertInstanceOf(
+                FrontendOpenResult.Accepted.class, acceptor.open(request(ACCOUNT_ID), new RecordingTransport())
+        ).connection());
+        var auth = session.proxyConnection().clientLogin().authData();
+        assertEquals("Xbox Name", auth.displayName());
+        assertEquals("2535400000000001", auth.xuid());
+        assertEquals("xbox-live:2535400000000001", auth.principalId());
+        assertEquals("Xbox Name", backendSkinData(session).get("ThirdPartyName"));
+        assertEquals("Endlink direct frontend java", backendSkinData(session).get("DeviceModel"));
+        assertEquals(UUID.nameUUIDFromBytes("endstone-proxy-self-signed:2535400000000001".getBytes(
+                java.nio.charset.StandardCharsets.UTF_8)).toString(), backendSkinData(session).get("SelfSignedId"));
+        assertEquals("2535400000000001", players.xuidByName("xbox name"));
+
+        FrontendOpenResult.Rejected second = assertInstanceOf(FrontendOpenResult.Rejected.class,
+                acceptor.open(request(OTHER_ID), new RecordingTransport()));
+        assertEquals(FrontendOpenResult.RejectionCode.DUPLICATE_IDENTITY, second.code());
+        assertTrue(second.message().contains("Xbox Name"));
+        assertInstanceOf(FrontendOpenResult.Accepted.class, acceptor.open(
+                request(UUID.fromString("22345678-1234-5678-9abc-def012345678")), new RecordingTransport()));
+        assertEquals(2, players.size());
+    }
+
+    @Test
+    void failingLinkerRefusesTheLogin() {
+        ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(4);
+        service = service(players, new AtomicInteger());
+        service.setLoginGate(gate(login -> {
+            throw new java.io.IOException("store unreadable");
+        }, attempt -> org.endstone.proxy.plugin.LoginDecision.allow()));
+
+        FrontendOpenResult.Rejected refused = assertInstanceOf(FrontendOpenResult.Rejected.class,
+                service.register(descriptor()).open(request(ACCOUNT_ID), new RecordingTransport()));
+        assertEquals(FrontendOpenResult.RejectionCode.LOGIN_REFUSED, refused.code());
+        assertEquals(0, players.size());
+    }
+
+    @Test
+    void banOnEitherLinkedAccountRefusesTheLogin() {
+        for (String banned : new String[]{"*Player", "Xbox Name"}) {
+            ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(4);
+            service = service(players, new AtomicInteger());
+            service.setLoginGate(gate(login -> java.util.Optional.of(XBOX), attempt -> attempt.name().equals(banned)
+                    ? org.endstone.proxy.plugin.LoginDecision.deny("banned")
+                    : org.endstone.proxy.plugin.LoginDecision.allow()));
+            FrontendOpenResult.Rejected refused = assertInstanceOf(FrontendOpenResult.Rejected.class,
+                    service.register(descriptor()).open(request(ACCOUNT_ID), new RecordingTransport()));
+            assertEquals("banned", refused.message());
+            assertEquals(0, players.size());
+            service.close();
+        }
+    }
+
+    @Test
     void proxyCapacityIsEnforcedAcrossDirectConnections() {
         ConnectedPlayerRegistry players = new ConnectedPlayerRegistry(1);
         service = service(players, new AtomicInteger());
@@ -477,6 +541,20 @@ final class DirectFrontendServiceTest {
                 "play.example:25565",
                 "en_US"
         );
+    }
+
+    private static final UUID OTHER_ID = UUID.fromString("32345678-1234-5678-9abc-def012345678");
+    private static final org.endstone.proxy.plugin.LinkedAccount XBOX = new org.endstone.proxy.plugin.LinkedAccount(
+            "Xbox Name", UUID.fromString("42345678-1234-5678-9abc-def012345678"), "2535400000000001");
+
+    private static org.endstone.proxy.login.LoginGate gate(org.endstone.proxy.plugin.AccountLinker linker,
+                                                           org.endstone.proxy.plugin.LoginCheck check) {
+        return new org.endstone.proxy.login.LoginGate(
+                org.endstone.proxy.config.MaintenanceConfig.disabled(),
+                java.util.List.of(new org.endstone.proxy.plugin.PluginManager.NamedLoginCheck("test", check)),
+                (xuid, name) -> false
+        ).linkingWith(java.util.List.of(
+                new org.endstone.proxy.plugin.PluginManager.NamedAccountLinker("test", linker)));
     }
 
     private static final UUID ACCOUNT_ID = UUID.fromString("12345678-1234-5678-9abc-def012345678");

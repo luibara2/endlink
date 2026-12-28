@@ -92,7 +92,9 @@ final class FrontendClientDataTest {
     private static JSONObject create(FrontendSkin skin) {
         FrontendOpenRequest request = new FrontendOpenRequest(
                 ACCOUNT, InetSocketAddress.createUnresolved("client.example", 25565), "", "en_US", skin);
-        return FrontendClientData.create(DESCRIPTOR, request, FrontendIdentityData.derive(DESCRIPTOR, ACCOUNT));
+        FrontendIdentityData identity = FrontendIdentityData.derive(DESCRIPTOR, ACCOUNT);
+        return FrontendClientData.create(DESCRIPTOR, request, identity,
+                new org.endstone.proxy.auth.AuthData(identity.displayName(), ACCOUNT.accountId(), "", identity.principalId()));
     }
 
     private static String decode(Object base64) {

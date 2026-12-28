@@ -53,6 +53,11 @@ public final class ConnectionPlayer implements ProxyPlayer {
     }
 
     @Override
+    public boolean isBridged() {
+        return connection.clientLogin().isJavaEdition();
+    }
+
+    @Override
     public String xuid() {
         String xuid = auth().xuid();
         return xuid == null ? "" : xuid;

@@ -1,5 +1,7 @@
 package org.endstone.proxy.listener;
 
+import org.endstone.proxy.auth.AuthData;
+import org.endstone.proxy.auth.ClientLogin;
 import org.endstone.proxy.frontend.FrontendDescriptor;
 import org.endstone.proxy.frontend.FrontendOpenRequest;
 import org.endstone.proxy.frontend.FrontendSkin;
@@ -54,7 +56,8 @@ final class FrontendClientData {
     static JSONObject create(
             FrontendDescriptor descriptor,
             FrontendOpenRequest request,
-            FrontendIdentityData identity
+            FrontendIdentityData identity,
+            AuthData authData
     ) {
         JSONObject data = new JSONObject();
 
@@ -67,16 +70,16 @@ final class FrontendClientData {
         // packet rather than a rejected value. Win32 is what a desktop client on a current release
         // actually sends. See DEVICE_OS_WIN32.
         data.put("DeviceOS", DEVICE_OS_WIN32);
-        data.put("DeviceModel", "Endlink direct frontend " + descriptor.id());
+        data.put("DeviceModel", ClientLogin.DIRECT_FRONTEND_DEVICE + descriptor.id());
         data.put("DeviceId", identity.deviceId().toString());
         data.put("ClientRandomId", identity.clientRandomId());
-        data.put("SelfSignedId", identity.deviceId().toString());
+        data.put("SelfSignedId", authData.xuid().isEmpty() ? identity.deviceId().toString() : "");
         data.put("PlatformType", 0);
         // A direct frontend has no Xbox/PlayFab identity to assert. Never derive one from its UUID.
         data.put("PlayFabId", "");
         data.put("PlatformOnlineId", "");
         data.put("PlatformOfflineId", "");
-        data.put("ThirdPartyName", identity.displayName());
+        data.put("ThirdPartyName", authData.displayName());
         data.put("ThirdPartyNameOnly", true);
 
         // Session context.

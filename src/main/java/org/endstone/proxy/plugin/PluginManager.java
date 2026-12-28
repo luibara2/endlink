@@ -51,6 +51,7 @@ public final class PluginManager {
     private final List<ProtocolUpgrade> protocolUpgrades = new ArrayList<>();
     private final List<TrustedListenerSpec> trustedListeners = new ArrayList<>();
     private final List<NamedLoginCheck> loginChecks = new ArrayList<>();
+    private final List<NamedAccountLinker> accountLinkers = new ArrayList<>();
     private final List<NamedJoinListener> joinListeners = new ArrayList<>();
     private final List<NamedPacketListener> packetListeners = new ArrayList<>();
     private final List<NamedPlayerListener> playerListeners = new ArrayList<>();
@@ -67,6 +68,9 @@ public final class PluginManager {
     }
 
     public record NamedLoginCheck(String pluginName, LoginCheck check) {
+    }
+
+    public record NamedAccountLinker(String pluginName, AccountLinker linker) {
     }
 
     public record NamedJoinListener(String pluginName, PlayerJoinListener listener) {
@@ -117,6 +121,10 @@ public final class PluginManager {
             }
         }
         this.liveRegistry = registry;
+    }
+
+    public synchronized List<NamedAccountLinker> accountLinkers() {
+        return List.copyOf(accountLinkers);
     }
 
     public synchronized List<NamedLoginCheck> loginChecks() {
@@ -231,6 +239,7 @@ public final class PluginManager {
         int protocolUpgradeCount = protocolUpgrades.size();
         int trustedListenerCount = trustedListeners.size();
         int loginCheckCount = loginChecks.size();
+        int accountLinkerCount = accountLinkers.size();
         int joinListenerCount = joinListeners.size();
         int packetListenerCount = packetListeners.size();
         int playerListenerCount = playerListeners.size();
@@ -243,6 +252,7 @@ public final class PluginManager {
             protocolUpgrades.subList(protocolUpgradeCount, protocolUpgrades.size()).clear();
             trustedListeners.subList(trustedListenerCount, trustedListeners.size()).clear();
             loginChecks.subList(loginCheckCount, loginChecks.size()).clear();
+            accountLinkers.subList(accountLinkerCount, accountLinkers.size()).clear();
             joinListeners.subList(joinListenerCount, joinListeners.size()).clear();
             packetListeners.subList(packetListenerCount, packetListeners.size()).clear();
             playerListeners.subList(playerListenerCount, playerListeners.size()).clear();
@@ -306,6 +316,7 @@ public final class PluginManager {
         }
         String pluginName = loaded.name();
         loginChecks.removeIf(entry -> entry.pluginName().equals(pluginName));
+        accountLinkers.removeIf(entry -> entry.pluginName().equals(pluginName));
         joinListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         packetListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
         playerListeners.removeIf(entry -> entry.pluginName().equals(pluginName));
@@ -523,6 +534,14 @@ public final class PluginManager {
                 throw new IllegalArgumentException("check cannot be null");
             }
             loginChecks.add(new NamedLoginCheck(name, check));
+        }
+
+        @Override
+        public void addAccountLinker(AccountLinker linker) {
+            if (linker == null) {
+                throw new IllegalArgumentException("linker cannot be null");
+            }
+            accountLinkers.add(new NamedAccountLinker(name, linker));
         }
 
         @Override

@@ -2,6 +2,8 @@ package org.endstone.proxy.login;
 
 import org.endstone.proxy.config.MaintenanceConfig;
 import org.endstone.proxy.permission.ProxyPermissions;
+import org.endstone.proxy.plugin.AccountLogin;
+import org.endstone.proxy.plugin.LinkedAccount;
 import org.endstone.proxy.plugin.LoginAttempt;
 import org.endstone.proxy.plugin.LoginDecision;
 import org.endstone.proxy.plugin.PlayerJoin;
@@ -23,6 +25,7 @@ public final class LoginGate {
     private final java.util.function.Supplier<List<PluginManager.NamedLoginCheck>> checks;
     private final BiPredicate<String, String> isAdmin;
     private final java.util.function.Supplier<List<PluginManager.NamedJoinListener>> joinListeners;
+    private volatile java.util.function.Supplier<List<PluginManager.NamedAccountLinker>> accountLinkers = List::of;
     private ExecutorService joinExecutor;
 
     public LoginGate(MaintenanceConfig maintenance, List<PluginManager.NamedLoginCheck> checks, BiPredicate<String, String> isAdmin) {
@@ -76,13 +79,36 @@ public final class LoginGate {
         if (plugins == null) {
             return new LoginGate(maintenance, List.of(), permissions == null ? null : permissions::isAdmin, List.of());
         }
-        return new LoginGate(
+        LoginGate gate = new LoginGate(
                 maintenance,
                 plugins::loginChecks,
                 permissions == null ? null : permissions::isAdmin,
                 plugins::joinListeners,
                 true
         );
+        gate.accountLinkers = plugins::accountLinkers;
+        return gate;
+    }
+
+    public LoginGate linkingWith(List<PluginManager.NamedAccountLinker> linkers) {
+        accountLinkers = fixed(linkers);
+        return this;
+    }
+
+    public Optional<LinkedAccount> linkedAccount(AccountLogin login) {
+        for (PluginManager.NamedAccountLinker named : accountLinkers.get()) {
+            Optional<LinkedAccount> linked;
+            try {
+                linked = named.linker().linkedTo(login);
+            } catch (Exception | LinkageError exception) {
+                throw new IllegalStateException(
+                        named.pluginName() + " could not look up the linked account of " + login.name(), exception);
+            }
+            if (linked != null && linked.isPresent()) {
+                return linked;
+            }
+        }
+        return Optional.empty();
     }
 
     public boolean maintenanceEnabled() {

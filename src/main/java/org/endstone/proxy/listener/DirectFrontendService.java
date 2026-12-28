@@ -255,18 +255,41 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                 return rejected(FrontendOpenResult.RejectionCode.LOGIN_REFUSED, refusal.get());
             }
 
+            java.util.Optional<org.endstone.proxy.plugin.LinkedAccount> linked;
+            try {
+                linked = loginGate.linkedAccount(new org.endstone.proxy.plugin.AccountLogin(
+                        descriptor.id(), request.identity().accountId(), identity.displayName()));
+            } catch (IllegalStateException exception) {
+                System.err.printf("Refused %s: %s (%s).%n",
+                        identity.displayName(), exception.getMessage(), exception.getCause());
+                return rejected(FrontendOpenResult.RejectionCode.LOGIN_REFUSED,
+                        "Your linked account could not be checked. Please try again in a minute.");
+            }
+            AuthData authData = linked
+                    .map(account -> new AuthData(account.name(), account.identity(), account.xuid()))
+                    .orElseGet(() -> new AuthData(
+                            identity.displayName(),
+                            request.identity().accountId(),
+                            "",
+                            identity.principalId()
+                    ));
+            if (linked.isPresent()) {
+                refusal = loginGate.refusal(new org.endstone.proxy.plugin.LoginAttempt(
+                        authData.displayName(), authData.xuid(), String.valueOf(request.clientAddress()), "", true));
+                if (refusal.isPresent()) {
+                    System.out.printf("Player %s was refused at login as %s: %s%n", identity.displayName(),
+                            authData.displayName(), refusal.get().replace('\n', ' '));
+                    return rejected(FrontendOpenResult.RejectionCode.LOGIN_REFUSED, refusal.get());
+                }
+            }
+
             DirectFrontendSession session = null;
             ProxyConnection connection = null;
             try {
                 KeyPair keyPair = BedrockCrypto.createKeyPair();
                 ClientLogin login = new ClientLogin(
-                        new AuthData(
-                                identity.displayName(),
-                                request.identity().accountId(),
-                                "",
-                                identity.principalId()
-                        ),
-                        FrontendClientData.create(descriptor, request, identity),
+                        authData,
+                        FrontendClientData.create(descriptor, request, identity, authData),
                         keyPair.getPublic(),
                         request.clientAddress()
                 );
@@ -303,7 +326,7 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                 if (request.skin() != null) {
                     // Registered before the backend can list the player, so the first list it sends
                     // already carries a skin Bedrock clients draw.
-                    FrontendSkinTrust.register(identity.displayName(), request.skin().rgba());
+                    FrontendSkinTrust.register(authData.displayName(), request.skin().rgba());
                 }
 
                 ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
@@ -312,7 +335,10 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
                     session.reject();
                     return rejected(
                             FrontendOpenResult.RejectionCode.DUPLICATE_IDENTITY,
-                            "This authenticated account is already connected"
+                            linked.isPresent()
+                                    ? "Your linked account " + authData.displayName()
+                                            + " is online. Leave the server there first."
+                                    : "This authenticated account is already connected"
                     );
                 }
                 if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_NAME) {
@@ -348,16 +374,17 @@ final class DirectFrontendService implements FrontendService, AutoCloseable {
 
                 notifyPlayerCountChanged();
                 System.out.printf(
-                        "Player %s (direct frontend %s, principal %s) joined the proxy from %s.%n",
-                        identity.displayName(),
+                        "Player %s%s (direct frontend %s, principal %s) joined the proxy from %s.%n",
+                        authData.displayName(),
+                        linked.isPresent() ? " (linked from " + identity.displayName() + ")" : "",
                         descriptor.id(),
                         identity.principalId(),
                         request.clientAddress()
                 );
                 loginGate.joined(new org.endstone.proxy.plugin.PlayerJoin(
-                        identity.displayName(),
-                        "",
-                        request.identity().accountId(),
+                        authData.displayName(),
+                        authData.xuid(),
+                        authData.identity(),
                         String.valueOf(request.clientAddress()),
                         connection.clientLogin().gameVersion(),
                         descriptor.canonicalProtocol().protocolVersion(),

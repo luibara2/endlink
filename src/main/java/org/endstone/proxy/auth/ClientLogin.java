@@ -17,6 +17,17 @@ public record ClientLogin(
         PublicKey identityPublicKey,
         InetSocketAddress bridgeClientAddress
 ) {
+    public static final String DIRECT_FRONTEND_DEVICE = "Endlink direct frontend ";
+
+    @SuppressWarnings("unchecked")
+    static JSONObject withoutFrontendClaim(JSONObject skinData) {
+        if (skinData.get("DeviceModel") instanceof String device
+                && device.strip().regionMatches(true, 0, DIRECT_FRONTEND_DEVICE, 0, DIRECT_FRONTEND_DEVICE.length() - 1)) {
+            skinData.put("DeviceModel", "");
+        }
+        return skinData;
+    }
+
     public ClientLogin(AuthData authData, JSONObject skinData, PublicKey identityPublicKey) {
         this(authData, skinData, identityPublicKey, null);
     }

@@ -24,6 +24,10 @@ public interface ProxyPlayer {
 
     UUID identity();
 
+    default boolean isBridged() {
+        return false;
+    }
+
     /** The client's remote address as text. */
     String address();
 

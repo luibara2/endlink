@@ -227,7 +227,11 @@ public final class InitialClientPacketHandler implements BedrockPacketHandler {
             ConnectedPlayerRegistry.RegistrationResult registration = connectedPlayers.register(connection);
             if (registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_XUID
                     || registration == ConnectedPlayerRegistry.RegistrationResult.DUPLICATE_IDENTITY) {
-                session.disconnect("This Xbox account is already connected to the proxy");
+                boolean elsewhere = connectedPlayers.findByName(clientLogin.authData().displayName())
+                        .map(other -> other.clientLogin().isJavaEdition()).orElse(false);
+                session.disconnect(elsewhere
+                        ? "Your linked account is online. Leave the server there first."
+                        : "This Xbox account is already connected to the proxy");
                 connection = null;
                 clientEncryptionKey = null;
                 return PacketSignal.HANDLED;
