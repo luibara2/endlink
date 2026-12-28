@@ -53,8 +53,9 @@ answer can count for the second step too, so the switch ends early.
 
 **Java players can join your Bedrock servers too**, through [EndlinkJava](https://github.com/luibara2/endlinkjava),
 an optional addon for this proxy. It is like Geyser in reverse: Java and Bedrock players share the same
-worlds, with no mod on either side. It is a beta; its readme lists what works and what is missing.
-Start with the guide
+worlds, with no mod on either side. It is a beta; its
+[gameplay checks](https://luibara2.github.io/endlinkjava/gameplay-checks/) show what was tried on a vanilla BDS
+and what failed. Start with the guide
 [How to let Java players join a Bedrock Dedicated Server](https://github.com/luibara2/endlinkjava/blob/main/docs/JAVA-PLAYERS-ON-BEDROCK-SERVER.md).
 
 To send Bedrock players to a Java *server* instead, see [Minecraft: Java backends](#minecraft-java-backends).
