@@ -135,6 +135,7 @@ def main(out):
         shutil.rmtree(out)
     out.mkdir(parents=True)
     shutil.copy(SITE / "style.css", out / "style.css")
+    shutil.copytree(SITE / "root", out, dirs_exist_ok=True)
     shutil.copytree(ROOT / "docs" / "images", out / "images")
     shutil.copy(SITE / "card.png", out / "images" / "card.png")
     template = (SITE / "template.html").read_text(encoding="utf-8")
