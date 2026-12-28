@@ -5,7 +5,8 @@
 [![Licence](https://img.shields.io/github/license/luibara2/endlink)](LICENSE)
 [![Minecraft](https://img.shields.io/badge/Minecraft%20Bedrock-1.26.40%20to%201.26.70-brightgreen)](https://github.com/luibara2/endlink#versions-run-the-latest-on-both-ends)
 
-A Velocity-style proxy for Minecraft: Bedrock. Players stay connected to the proxy while switching
+**A proxy for Minecraft Bedrock servers, like Velocity but for Bedrock.** It joins several servers, such
+as a hub and a survival world, into one network. Players stay connected to the proxy while switching
 between backend servers, keeping their session, identity and permissions; the proxy owns
 authentication and forges offline logins to the backends.
 
@@ -47,6 +48,16 @@ On first start it writes a fully documented `config.properties` and creates a `p
 
 **Known issue:** when a very slow client answers the first step of a switch only after the 32 second limit, that late
 answer can count for the second step too, so the switch ends early.
+
+## Java Edition players
+
+**Java players can join your Bedrock servers too**, through [EndlinkJava](https://github.com/luibara2/endlinkjava),
+an optional addon for this proxy. It is like Geyser in reverse: Java and Bedrock players share the same
+worlds, with no mod on either side. It is a beta; its readme lists what works and what is missing.
+Start with the guide
+[How to let Java players join a Bedrock Dedicated Server](https://github.com/luibara2/endlinkjava/blob/main/docs/JAVA-PLAYERS-ON-BEDROCK-SERVER.md).
+
+To send Bedrock players to a Java *server* instead, see [Minecraft: Java backends](#minecraft-java-backends).
 
 ## What it does
 
@@ -136,7 +147,9 @@ when both answer. For a NetherNet backend Endlink does what a 1.26.60 client doe
 connection to the UDP media port the backend's answer names. The offer is signed with a key Endlink
 generates at startup and names the player's XUID and name; PowerNukkitX accepts it in offline mode,
 which it has to run in behind a proxy anyway. `backend.<name>.protocol=auto` reads the backend's
-version from its NetherNet status instead of a RakNet pong.
+version from its NetherNet status instead of a RakNet pong. Vanilla BDS does not put its version there, so
+`auto` then assumes the player's own version. Set `backend.<name>.protocol=1.26.70` for BDS 1.26.70 and
+1.26.71; Java players from EndlinkJava cannot join such a server without it.
 
 **Vanilla BDS 1.26.70 and newer needs a range of UDP ports.** By default all its NetherNet clients
 share one port, and with two players coming from the same proxy it mixes up their connections: the
@@ -180,9 +193,13 @@ its own.
 
 #### Network isolation — works with vanilla BDS, nothing to install
 
-The direct approach: make the backend's port unreachable from anywhere except the proxy. BDS listens
-on all interfaces and has no bind-address setting, so this is done at the network layer rather than
-in `server.properties`.
+The direct approach: make the backend's port unreachable from anywhere except the proxy. Over
+RakNet, BDS listens on all interfaces and has no bind-address setting, so this is done at the network
+layer rather than in `server.properties`.
+
+**Vanilla BDS on NetherNet, on the same machine as the proxy.** Put `server-ip=127.0.0.1` in the server's
+`server.properties`. It then accepts logins only from its own machine. BDS ignores this setting with
+`transport=raknet`. Tested with BDS 1.26.71.
 
 **Proxy and backends on the same machine.** Deny the backend ports at the firewall; loopback traffic
 from the proxy is unaffected.
@@ -596,3 +613,6 @@ It builds on Apache-2.0 work and keeps their notices:
 
 **No GPL code is used here, deliberately**, so that Endlink can stay permissively licensed. Bundling or
 linking GPL-3.0 code here would place Endlink under GPL-3.0 too.
+
+Endlink is not an official Minecraft product and is not approved by or associated with Mojang or
+Microsoft. Not affiliated with GeyserMC.
