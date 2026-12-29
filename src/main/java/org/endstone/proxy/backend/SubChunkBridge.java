@@ -372,7 +372,7 @@ public final class SubChunkBridge {
             }
             byte[] bytes = new byte[in.readerIndex() - start];
             in.getBytes(start, bytes);
-            subChunks[index] = bytes;
+            subChunks[index] = SharedSubChunks.share(bytes);
             allAir[index] = layers.raiseHighest(highest);
         }
 

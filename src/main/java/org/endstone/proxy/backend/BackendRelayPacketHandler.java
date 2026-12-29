@@ -3001,6 +3001,9 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
                 steps.add(() -> repeaterLocks.block(position, runtimeId));
             });
         }
+        if (steps.isEmpty()) {
+            return List::of;
+        }
         return () -> steps.stream().flatMap(step -> step.get().stream()).toList();
     }
 

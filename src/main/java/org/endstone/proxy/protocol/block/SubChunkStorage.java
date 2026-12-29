@@ -3,6 +3,8 @@ package org.endstone.proxy.protocol.block;
 import io.netty.buffer.ByteBuf;
 import org.cloudburstmc.protocol.common.util.VarInts;
 
+import java.nio.ByteOrder;
+
 /**
  * One block storage layer of a sub-chunk, kept packed the way it arrived.
  *
@@ -188,19 +190,41 @@ public final class SubChunkStorage {
         }
 
         int[] words = new int[wordCount(bitsPerBlock)];
-        for (int word = 0; word < words.length; word++) {
-            words[word] = in.readIntLE();
-        }
+        int byteCount = words.length * Integer.BYTES;
+        in.nioBuffer(in.readerIndex(), byteCount).order(ByteOrder.LITTLE_ENDIAN).asIntBuffer().get(words);
+        in.skipBytes(byteCount);
 
         SubChunkStorage storage = new SubChunkStorage(bitsPerBlock, words, readPalette(in));
         if (storage.palette.length <= storage.mask) {
-            for (int index = 0; index < BLOCKS; index++) {
-                if (storage.entryAt(index) >= storage.palette.length) {
-                    throw new IllegalArgumentException("position points past the palette");
-                }
-            }
+            storage.checkEntries();
         }
         return storage;
+    }
+
+    private void checkEntries() {
+        int entries = palette.length;
+        int left = BLOCKS;
+        for (int packed : words) {
+            int count = Math.min(blocksPerWord, left);
+            for (int i = 0; i < count; i++) {
+                if ((packed & mask) >= entries) {
+                    throw new IllegalArgumentException("position points past the palette");
+                }
+                packed >>>= bitsPerBlock;
+            }
+            left -= count;
+        }
+    }
+
+    static int[] skipToPalette(ByteBuf in) {
+        int bitsPerBlock = in.readUnsignedByte() >>> 1;
+        if (bitsPerBlock != 0) {
+            if (!isValidWidth(bitsPerBlock)) {
+                throw new IllegalArgumentException("bitsPerBlock " + bitsPerBlock);
+            }
+            in.skipBytes(wordCount(bitsPerBlock) * Integer.BYTES);
+        }
+        return readPalette(in);
     }
 
     /** Writes this storage in the narrowest width its palette fits in. */

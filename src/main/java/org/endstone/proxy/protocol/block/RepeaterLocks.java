@@ -69,10 +69,12 @@ public final class RepeaterLocks {
                 }
                 List<Found> found = new ArrayList<>();
                 for (int layer = 0; layer < storages; layer++) {
-                    SubChunkStorage blocks = SubChunkStorage.read(in);
-                    if (layer != 0 || !holdsDiode(blocks.palette())) {
+                    int start = in.readerIndex();
+                    int[] palette = SubChunkStorage.skipToPalette(in);
+                    if (layer != 0 || !holdsDiode(palette)) {
                         continue;
                     }
+                    SubChunkStorage blocks = SubChunkStorage.read(in.readerIndex(start));
                     for (int x = 0; x < 16; x++) {
                         for (int y = 0; y < 16; y++) {
                             for (int z = 0; z < 16; z++) {
