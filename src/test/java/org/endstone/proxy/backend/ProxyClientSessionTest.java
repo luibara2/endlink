@@ -1,14 +1,23 @@
 package org.endstone.proxy.backend;
 
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelOutboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
 import io.netty.channel.embedded.EmbeddedChannel;
+import io.netty.util.ReferenceCountUtil;
 import io.netty.util.concurrent.EventExecutor;
 import io.netty.util.concurrent.ImmediateEventExecutor;
 import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodec;
 import org.cloudburstmc.protocol.bedrock.codec.BedrockCodecHelper;
+import org.cloudburstmc.protocol.bedrock.netty.codec.compression.CompressionCodec;
+import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec;
+import org.cloudburstmc.protocol.bedrock.netty.codec.packet.BedrockPacketCodec_v3;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacket;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
 import org.cloudburstmc.protocol.bedrock.packet.LoginPacket;
+import org.cloudburstmc.protocol.bedrock.packet.NetworkSettingsPacket;
 import org.cloudburstmc.protocol.bedrock.packet.PlayStatusPacket;
 import org.endstone.proxy.auth.AuthData;
 import org.endstone.proxy.auth.ClientLogin;
@@ -239,6 +248,116 @@ final class ProxyClientSessionTest {
         healthyChannel.finishAndReleaseAll();
     }
 
+    @Test
+    void leavingWhileTheBackendIsConnectingReleasesThePendingJoin() {
+        PendingJoinFixture join = new PendingJoinFixture();
+        join.receiveNetworkSettings();
+        assertEquals(1, join.pendingJoins.size());
+
+        join.client.disconnect("client left");
+        join.connection.closeBackend("client left");
+
+        join.assertCanJoinAgain();
+    }
+
+    @Test
+    void leavingDuringASwitchReleasesThePendingJoin() {
+        PendingJoinFixture join = new PendingJoinFixture();
+        assertTrue(join.connection.trySetPendingBackend(join.backend));
+        join.receiveNetworkSettings();
+        assertEquals(1, join.pendingJoins.size());
+
+        join.client.disconnect("client left");
+        join.connection.closeBackend("client left");
+
+        join.assertCanJoinAgain();
+    }
+
+    @Test
+    void leavingAfterPromotionReleasesThePendingJoinBeforeTheChannelCloses() {
+        PendingJoinFixture join = new PendingJoinFixture();
+        join.receiveNetworkSettings();
+        assertTrue(join.connection.trySetBackend("hub", join.backend));
+        assertEquals(1, join.pendingJoins.size());
+
+        join.client.disconnect("client left");
+        join.connection.closeBackend("client left");
+
+        join.assertCanJoinAgain();
+    }
+
+    @Test
+    void abandoningABackendReleasesThePendingJoin() {
+        PendingJoinFixture join = new PendingJoinFixture();
+        join.receiveNetworkSettings();
+        assertEquals(1, join.pendingJoins.size());
+
+        join.connection.abandonBackend(join.backend, "replaced");
+
+        join.assertCanJoinAgain();
+    }
+
+    @Test
+    void leavingWhileThePendingJoinIsBeingRegisteredReleasesIt() {
+        PendingJoinFixture join = new PendingJoinFixture();
+        join.client.beforeAddressIsRead = () -> {
+            join.client.disconnect("client left");
+            join.connection.closeBackend("client left");
+        };
+
+        join.receiveNetworkSettings();
+
+        join.assertCanJoinAgain();
+    }
+
+    private static EmbeddedChannel backendChannel() {
+        EmbeddedChannel channel = new EmbeddedChannel();
+        channel.pipeline().addLast(CompressionCodec.NAME, new ChannelInboundHandlerAdapter());
+        channel.pipeline().addLast(BedrockPacketCodec.NAME, new BedrockPacketCodec_v3());
+        channel.pipeline().addLast(new ChannelOutboundHandlerAdapter() {
+            @Override
+            public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) {
+                ReferenceCountUtil.release(message);
+                promise.trySuccess();
+            }
+        });
+        return channel;
+    }
+
+    private static final class PendingJoinFixture {
+        private final TestClientSession client = new TestClientSession();
+        private final PendingJoinRegistry pendingJoins = new PendingJoinRegistry(Clock.systemUTC(), 60_000);
+        private final EmbeddedChannel channel = backendChannel();
+        private final BackendSession backend = ProxyClientSessionTest.backend(channel);
+        private final AuthData player = new AuthData("*Player", UUID.randomUUID(), "12345");
+        private final ProxyConnection connection;
+        private final BackendInitialPacketHandler handler;
+
+        private PendingJoinFixture() {
+            KeyPair keyPair = BedrockCrypto.createKeyPair();
+            ClientLogin login = new ClientLogin(player, new JSONObject(), keyPair.getPublic());
+            connection = new ProxyConnection(client, null, login, keyPair, new LoginPacket(), null);
+            BedrockCodec codec = backend.getPeer().getCodec();
+            connection.setSessionProfile(new ProxySessionProfile(codec, codec, codec, null));
+            handler = new BackendInitialPacketHandler(connection, backend, "hub", pendingJoins, true,
+                    null, null, null, null, null, null, null, null, null, null, null);
+            backend.setPacketHandler(handler);
+            assertTrue(connection.tryTrackConnectingBackend(backend));
+        }
+
+        private void receiveNetworkSettings() {
+            handler.handle(new NetworkSettingsPacket());
+        }
+
+        private void assertCanJoinAgain() {
+            assertEquals(0, pendingJoins.size());
+            pendingJoins.register(player, "hub", client.getSocketAddress());
+            assertEquals(1, pendingJoins.size());
+            channel.finishAndReleaseAll();
+            assertEquals(1, pendingJoins.size());
+        }
+    }
+
     private static BackendSession backend(EmbeddedChannel channel) {
         BedrockPeer peer = new BedrockPeer(channel, BackendSession::new);
         return new BackendSession(peer, 0);
@@ -247,10 +366,14 @@ final class ProxyClientSessionTest {
     private static final class TestClientSession implements ProxyClientSession {
         private ProxySessionProfile profile;
         private ProxyConnection connection;
+        private Runnable beforeAddressIsRead = () -> { };
         private final AtomicBoolean connected = new AtomicBoolean(true);
 
         @Override
         public SocketAddress getSocketAddress() {
+            Runnable hook = beforeAddressIsRead;
+            beforeAddressIsRead = () -> { };
+            hook.run();
             return InetSocketAddress.createUnresolved("client.example", 19132);
         }
 

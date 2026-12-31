@@ -1403,6 +1403,7 @@ public final class ProxyConnection {
         if (backend == null) {
             return;
         }
+        backend.releasePendingJoin();
         if (discardInbound) {
             try {
                 backend.setDisconnectClientOnClose(false);

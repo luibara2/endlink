@@ -5,12 +5,15 @@ import org.cloudburstmc.protocol.bedrock.BedrockPeer;
 import org.cloudburstmc.protocol.bedrock.netty.BedrockPacketWrapper;
 import org.cloudburstmc.protocol.bedrock.packet.BedrockPacketHandler;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 public final class BackendSession extends BedrockClientSession {
     private ProxyConnection connection;
     private boolean disconnectClientOnClose = true;
     private volatile long joinAttempt;
     private boolean dropSubChunkRequests;
     private BedrockPacketWrapper currentInboundPacket;
+    private final AtomicReference<Runnable> pendingJoinRelease = new AtomicReference<>();
 
     public BackendSession(BedrockPeer peer, int subClientId) {
         super(peer, subClientId);
@@ -45,7 +48,19 @@ public final class BackendSession extends BedrockClientSession {
         return joinAttempt;
     }
 
+    void onPendingJoinRelease(Runnable release) {
+        pendingJoinRelease.set(release);
+    }
+
+    void releasePendingJoin() {
+        Runnable release = pendingJoinRelease.getAndSet(null);
+        if (release != null) {
+            release.run();
+        }
+    }
+
     public void discardInboundPackets() {
+        releasePendingJoin();
         setPacketHandler(new BedrockPacketHandler() {
         });
     }
@@ -66,6 +81,7 @@ public final class BackendSession extends BedrockClientSession {
 
     @Override
     protected void onClose() {
+        releasePendingJoin();
         super.onClose();
         if (disconnectClientOnClose && connection != null && connection.clientSession().isConnected()) {
             // During a join sequence the next candidate is already being tried, and kicking here

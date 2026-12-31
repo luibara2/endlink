@@ -119,6 +119,12 @@ public final class BackendInitialPacketHandler implements BedrockPacketHandler {
                     // every one of them.
                     connection.clientAddress()
             );
+            PendingJoin registered = pendingJoin;
+            backend.onPendingJoinRelease(() -> pendingJoinRegistry.removeIfPending(registered));
+            if (!connection.isTrackedBackend(backend)) {
+                connection.abandonBackend(backend, "Client disconnected before backend login");
+                return PacketSignal.HANDLED;
+            }
             if (ProxyConnection.isPacketTracingConfigured()) {
                 System.out.printf("Registered backend verification pending join for %s (%s) on backend %s, expires at %d.%n",
                         pendingJoin.name(),
