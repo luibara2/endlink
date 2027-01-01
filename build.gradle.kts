@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "org.endstone"
-version = "0.9.0"
+version = "0.9.1"
 
 java {
     toolchain {

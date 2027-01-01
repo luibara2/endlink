@@ -95,7 +95,7 @@ The names in `backends` are yours to choose. They are what players type after `/
 Start the proxy again. It is ready when it prints a line like this:
 
 ```text
-Endlink 0.9.0 listening on 0.0.0.0:19132 ...
+Endlink 0.9.1 listening on 0.0.0.0:19132 ...
 ```
 
 ## 4. Open the ports for players

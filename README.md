@@ -32,7 +32,7 @@ On first start it writes a fully documented `config.properties` and creates a `p
 
 > ### Status: used on a live network, still young
 >
-> Current release: **v0.9.0**. It runs a real network with Endstone and PowerNukkitX backends, and players join, play and
+> Current release: **v0.9.1**. It runs a real network with Endstone and PowerNukkitX backends, and players join, play and
 > switch servers on it every day. Some parts are newer or less tested than others; the tables below say which.
 > What changed in each version is on the [releases page](https://github.com/luibara2/endlink/releases).
 
