@@ -42,6 +42,7 @@ public final class CrossBackendPalette {
     private NbtMap clientEntityIdentifiers;
     private final Set<String> sentEntityPropertyTypes = new HashSet<>();
     private final Set<String> reportedMissingItems = new HashSet<>();
+    private final ClientBiomeIds biomeIds = new ClientBiomeIds();
 
     public CrossBackendPalette(BackendPaletteStore store) {
         this.store = store == null ? BackendPaletteStore.disabled() : store;
@@ -58,6 +59,10 @@ public final class CrossBackendPalette {
 
     public List<ItemDefinition> clientItems() {
         return clientItems;
+    }
+
+    public ClientBiomeIds biomeIds() {
+        return biomeIds;
     }
 
     public BackendPaletteStore store() {

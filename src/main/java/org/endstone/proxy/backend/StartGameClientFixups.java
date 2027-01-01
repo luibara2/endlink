@@ -54,6 +54,8 @@ record StartGameClientFixups(
         // which any permission level can see. Per-player operator status is synchronized separately
         // from the backend's UpdateAbilities command permission.
 
+        startGame.setClientSideGenerationEnabled(false);
+
         boolean enabledCommands = proxyCommandsEnabled && !startGame.isCommandsEnabled();
         if (enabledCommands) {
             startGame.setCommandsEnabled(true);

@@ -41,7 +41,7 @@ class OfflineLoginForgeTest {
 
         JSONObject backendSkinData = skinData(packet);
         assertEquals("1.21.130", backendSkinData.get("GameVersion"));
-        assertEquals(true, backendSkinData.get("CompatibleWithClientSideChunkGen"));
+        assertEquals(false, backendSkinData.get("CompatibleWithClientSideChunkGen"));
     }
 
     @Test

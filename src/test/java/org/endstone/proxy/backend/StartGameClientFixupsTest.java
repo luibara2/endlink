@@ -26,6 +26,16 @@ class StartGameClientFixupsTest {
     }
 
     @Test
+    void turnsClientSideGenerationOffSoALaterBiomeListCannotCrashTheGame() {
+        StartGamePacket startGame = backendStartGame();
+        startGame.setClientSideGenerationEnabled(true);
+
+        StartGameClientFixups.apply(startGame);
+
+        assertFalse(startGame.isClientSideGenerationEnabled());
+    }
+
+    @Test
     void leavesTickDeathSystemsAloneBecauseTheBackendsValueIsKnownGood() {
         StartGamePacket startGame = backendStartGame();
 

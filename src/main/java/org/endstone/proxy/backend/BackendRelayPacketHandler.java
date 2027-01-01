@@ -47,6 +47,7 @@ import org.cloudburstmc.protocol.bedrock.data.definitions.ItemDefinition;
 import org.cloudburstmc.protocol.bedrock.packet.AvailableEntityIdentifiersPacket;
 import org.cloudburstmc.protocol.bedrock.packet.ItemComponentPacket;
 import org.cloudburstmc.protocol.bedrock.packet.SyncEntityPropertyPacket;
+import org.endstone.proxy.palette.ChunkBiomeRewriter;
 import org.endstone.proxy.palette.CrossBackendPalette;
 import org.endstone.proxy.palette.ItemPaletteMapping;
 import org.cloudburstmc.protocol.bedrock.packet.LevelChunkPacket;
@@ -201,6 +202,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
     private Vector3f saneJoinPosition;
     private Vector3f initialSyntheticServerReadyPosition;
     private boolean initialBiomeDefinitionForwarded;
+    private Map<Integer, Integer> movedBiomeIds = Map.of();
     private boolean initialBackendPlayerSpawnPrepared;
     // Set when we drive a cross-protocol death respawn handshake (CLIENT_READY) so we only do it
     // once per death; cleared when the backend confirms the respawn with SERVER_READY.
@@ -709,6 +711,7 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         }
         if (packet instanceof LevelChunkPacket chunk) {
             learnChunkMode(chunk);
+            ChunkBiomeRewriter.rewrite(chunk, movedBiomeIds);
         }
         keepBridgedSubChunksCurrent(packet);
         flushPendingInitialClientboundIfReady();
@@ -719,6 +722,9 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         }
         if (connection.crossBackendPalette().isEnabled() && handleCrossBackendPalette(packet, traceSequence)) {
             return PacketSignal.HANDLED;
+        }
+        if (packet instanceof BiomeDefinitionListPacket biomes && connection.client() != null) {
+            movedBiomeIds = connection.crossBackendPalette().biomeIds().apply(backendName, biomes);
         }
         syncDefinitionState(packet);
         if (isCrossProtocol() && shouldDropCrossProtocolClientbound(packet)) {
@@ -3279,10 +3285,6 @@ public final class BackendRelayPacketHandler implements BedrockPacketHandler {
         String clientMinecraftVersion = connection.sessionProfile().clientCodec().getMinecraftVersion();
         if (clientMinecraftVersion != null && !clientMinecraftVersion.equals(startGame.getServerEngine())) {
             startGame.setServerEngine(clientMinecraftVersion);
-            changed = true;
-        }
-        if (!startGame.isClientSideGenerationEnabled()) {
-            startGame.setClientSideGenerationEnabled(true);
             changed = true;
         }
         if (startGame.getServerConfigurationJoinInfo() == null) {

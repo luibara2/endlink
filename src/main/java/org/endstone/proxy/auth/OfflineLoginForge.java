@@ -262,9 +262,7 @@ public final class OfflineLoginForge {
         } else if (protocolVersion == CanonicalProtocol.V1_21_130.protocolVersion()) {
             backendSkinData.put("GameVersion", CanonicalProtocol.V1_21_130.minecraftVersion());
         }
-        if (protocolVersion == CanonicalProtocol.V1_21_130.protocolVersion()) {
-            backendSkinData.put("CompatibleWithClientSideChunkGen", true);
-        }
+        backendSkinData.put("CompatibleWithClientSideChunkGen", false);
 
         return backendSkinData;
     }
